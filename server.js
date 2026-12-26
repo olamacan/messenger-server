@@ -194,7 +194,6 @@ async function handle(q) {
     if (!me && users.size >= 2000) return [503, 'Сервер заполнен'];
     const { premium = 0, look = {} } = await wallet(hash);
     if (!me) users.set(id, me = { token, queue: [] });
-    if (q.keep === true) for (const k of ['name', 'about', 'city', 'photo', 'hash']) if (me[k] !== undefined) q[k] = me[k];
     Object.assign(me, { user: cut(q.user, 20), name: cut(q.name, 30) || id, about: cut(q.about, 120), city: cut(q.city, 40),
       photo: cut(q.photo, 80000), hash: cut(q.hash, 40), premium, look, seen: Date.now() });
     // профиль нужен на сервере, чтобы он вернулся при входе с другого компьютера
@@ -206,6 +205,14 @@ async function handle(q) {
   me.seen = Date.now();
   const myHash = hashOf(token);
 
+  if (q.action === 'password') {
+    const password = String(q.password || '');
+    if (password.length < 6 || password.length > 64) return [400, 'Пароль: от 6 до 64 символов'];
+    const auth = await load(authKey(id));
+    if (auth && !unlockToken(String(q.old || ''), auth)) return [403, 'Неверный текущий пароль'];
+    await save([[authKey(id), lockToken(password, token)]]);
+    return [200, {}];
+  }
   if (q.action === 'sync') {
     const ack = Number(q.ack || 0);
     me.queue = me.queue.filter(m => m.id > ack);
@@ -373,20 +380,8 @@ async function handle(q) {
 let queue = Promise.resolve();
 const inTurn = job => { const result = queue.then(job); queue = result.catch(() => {}); return result; };
 
-// телефонная версия: файлы из папки public
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-function serveWeb(req, res) {
-  const url = req.url.split('?')[0];
-  const name = url === '/' ? 'index.html' : path.basename(url);
-  fs.readFile(path.join(__dirname, 'public', name), (err, data) => {
-    if (err) return res.end('MESSENGER OK');
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(data);
-  });
-}
-
 http.createServer((req, res) => {
-  if (req.method !== 'POST') return serveWeb(req, res);
+  if (req.method !== 'POST') return res.end('MESSENGER OK');
   const parts = []; let size = 0;
   req.on('data', d => { size += d.length; if (size > 5600000) req.destroy(); else parts.push(d); });
   req.on('end', async () => {
