@@ -7,24 +7,24 @@ const users = new Map();
 let seq = Date.now();
 const cut = (s, n) => String(s || '').slice(0, n);
 const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, hash: u.hash, premium: u.premium > Date.now(),
-  badge: u.premium > Date.now() ? (u.look || {}).badge || '' : '', color: u.premium > Date.now() ? (u.look || {}).color || 0 : 0,
+  badge: u.user.toLowerCase() === 'macans' ? '✔' : u.premium > Date.now() ? (u.look || {}).badge || '' : '', color: u.premium > Date.now() ? (u.look || {}).color || 0 : 0,
   online: !(u.premium > Date.now() && (u.look || {}).hidden) && Date.now() - u.seen < 15000 });
 const PREMIUM = { month: { days: 30, price: 1000 }, year: { days: 365, price: 7000 } };
 
 // Подарки и их цены в Mac. Цены проверяет сервер, поэтому подменить их из приложения нельзя.
 const GIFTS = {
-  heart: { name: 'Сердечко', price: 15 },
-  rocket: { name: 'Ракетка', price: 50 },
-  bear: { name: 'Мишка', price: 15 },
-  beer: { name: 'Бутылка пива', price: 50 },
-  box: { name: 'Коробка', price: 25 },
-  rose: { name: 'Роза', price: 25 },
-  cake: { name: 'Торт', price: 50 },
-  bouquet: { name: 'Букет', price: 50 },
-  champagne: { name: 'Шампанское', price: 50 },
-  trophy: { name: 'Кубок', price: 100 },
-  ring: { name: 'Кольцо', price: 100 },
-  diamond: { name: 'Алмаз', price: 100 }
+  heart: { name: 'Сердечко', price: 200 },
+  rocket: { name: 'Ракетка', price: 2500 },
+  bear: { name: 'Мишка', price: 300 },
+  beer: { name: 'Бутылка пива', price: 250 },
+  box: { name: 'Коробка', price: 400 },
+  rose: { name: 'Роза', price: 500 },
+  cake: { name: 'Торт', price: 700 },
+  bouquet: { name: 'Букет', price: 1000 },
+  champagne: { name: 'Шампанское', price: 1500 },
+  trophy: { name: 'Кубок', price: 4000 },
+  ring: { name: 'Кольцо', price: 6000 },
+  diamond: { name: 'Алмаз', price: 10000 }
 };
 // за сколько куплены подарки, отправленные до появления продажи
 const OLD_PRICES = { heart: 15, rocket: 30, bear: 10, beer: 50 };
@@ -170,7 +170,10 @@ async function handle(q) {
       const hash = hashOf(token), owner = await load(ownerKey(id));
       // старый аккаунт без пароля может задать его только со своим токеном
       if (auth || (owner && owner !== hash) || (me && me.token !== token)) return [409, 'Этот @username уже занят'];
-      await save([[ownerKey(id), hash], [authKey(id), lockToken(password, token)]]);
+      // официальный аккаунт создаётся только с ADMIN_KEY
+      if (id === 'macans' && !auth && (ADMIN_KEY.length < 8 || !sameKey(q.key))) return [403, 'Нужен админ-ключ'];
+      const fresh = (await load('macans:newusers')) || [];
+      await save([[ownerKey(id), hash], [authKey(id), lockToken(password, token)], ['macans:newusers', [{ user: id, time: Date.now() }, ...fresh].slice(0, 200)]]);
       return [200, {}];
     }
     const f = fails.get(id) || { n: 0, until: 0 };
@@ -230,13 +233,35 @@ async function handle(q) {
       const other = hash && await wallet(hash);
       if (!other) continue;
       const on = other.premium > Date.now(), look = other.look || {};
-      premiums[x] = { premium: on, badge: on ? look.badge || '' : '', color: on ? look.color || 0 : 0 };
+      premiums[x] = { premium: on, badge: x === 'macans' ? '✔' : on ? look.badge || '' : '', color: on ? look.color || 0 : 0 };
     }
-    return [200, { premiums, messages: me.queue.concat(w.pending).sort((a, b) => a.id - b.id),
+    const typing = [], reads = {}, reacts = {};
+    for (const x of watch.map(String)) {
+      const u = users.get(x);
+      if (!u) continue;
+      if (u.typing?.to === id && Date.now() - u.typing.time < 5000) typing.push(x);
+      if (u.reads?.[id]) reads[x] = u.reads[id];
+      if (u.reacts?.[id]) reacts[x] = u.reacts[id];
+    }
+    return [200, { typing, reads, reacts, premiums, messages: me.queue.concat(w.pending).sort((a, b) => a.id - b.id),
       users: watch.map(x => users.get(String(x))).filter(Boolean).map(info), balance: w.balance,
       premiumUntil: w.premium || 0, look: w.look || {},
       role: OWNER && id === OWNER ? 'owner' : w.admin ? 'admin' : '' }];
   }
+  if (q.action === 'typing') { me.typing = { to: cut(q.to, 20).toLowerCase(), time: Date.now() }; return [200, {}]; }
+  if (q.action === 'read' || q.action === 'react') {
+    const peer = cut(q.to, 20).toLowerCase(), mid = Number(q.mid) || 0;
+    if (!/^[a-z0-9_]{3,20}$/.test(peer)) return [400, 'Ошибка запроса'];
+    if (q.action === 'read') (me.reads ||= {})[peer] = mid;
+    else {
+      const list = ((me.reacts ||= {})[peer] ||= {});
+      list[mid] = cut(q.emoji, 4);
+      const keys = Object.keys(list);
+      if (keys.length > 100) delete list[keys[0]];
+    }
+    return [200, {}];
+  }
+  if (q.action === 'newusers') return OWNER && id === OWNER ? [200, { list: (await load('macans:newusers')) || [] }] : [403, 'Это может только владелец'];
   if (q.action === 'buypremium') {
     const plan = Object.hasOwn(PREMIUM, q.plan) && PREMIUM[q.plan];
     if (!plan) return [400, 'Срок: month или year'];
@@ -357,7 +382,8 @@ async function handle(q) {
   if (q.action === 'send') {
     if (to.queue.length >= 200) return [429, 'У получателя слишком много непрочитанных'];
     to.queue.push({ id: ++seq, from: info(me), text: cut(q.text, me.premium > Date.now() ? 4000 : 2000) });
-    return [200, {}];
+    me.typing = null;
+    return [200, { id: seq }];
   }
   if (q.action === 'gift') {
     const key = String(q.gift);
@@ -372,7 +398,7 @@ async function handle(q) {
     const paid = changed(mine, -gift.price, 'Подарок «' + gift.name + '» для @' + to.user);
     const received = [{ gift: key, from: me.user, name: me.name, time: Date.now(), paid: gift.price }, ...(theirs.gifts || [])].slice(0, 300);
     await save([[walletKey(myHash), paid], [walletKey(toHash), { ...theirs, pending: [...theirs.pending, message], gifts: received }]]);
-    return [200, { balance: paid.balance }];
+    return [200, { balance: paid.balance, id: message.id }];
   }
   return [400, 'Неизвестный запрос'];
 }
