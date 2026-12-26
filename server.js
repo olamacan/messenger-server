@@ -383,7 +383,7 @@ const inTurn = job => { const result = queue.then(job); queue = result.catch(() 
 http.createServer((req, res) => {
   if (req.method !== 'POST') {
     const url = req.url.split('?')[0];
-    const file = url === '/' ? ['index.html', 'text/html; charset=utf-8'] : url === '/macans.exe' ? ['macans.exe', 'application/octet-stream'] : null;
+    const file = url === '/download' ? ['index.html', 'text/html; charset=utf-8'] : url === '/macans.exe' ? ['macans.exe', 'application/octet-stream'] : null;
     if (!file) return res.end('MESSENGER OK');
     return require('fs').readFile(require('path').join(__dirname, file[0]), (err, data) => {
       if (err) { res.writeHead(404); return res.end('Файл не найден'); }
