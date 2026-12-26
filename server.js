@@ -568,19 +568,47 @@ function serveWeb(req, res) {
     if (err) return res.end('MESSENGER OK');
     res.writeHead(200, { 'Strict-Transport-Security': 'max-age=31536000', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'",
+      ...(name.endsWith('.exe') ? { 'Content-Disposition': 'attachment; filename="macans.exe"' } : {}),
       'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });
 }
 
-http.createServer((req, res) => {
-  if (req.method !== 'POST') return serveWeb(req, res);
+// не больше 30 попыток входа, регистрации и QR-кодов с одного адреса за 5 минут; всего 600 запросов в минуту
+const hits = new Map();
+function limited(key, max, ms) {
+  const now = Date.now();
+  let h = hits.get(key);
+  if (!h || h.until < now) {
+    if (hits.size > 10000) for (const [k, v] of hits) if (v.until < now) hits.delete(k);
+    hits.set(key, h = { n: 0, until: now + ms });
+  }
+  return ++h.n > max;
+}
+const ipOf = req => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim();
+// браузер с чужого сайта обращаться к API не может; приложение для ПК заголовок Origin не присылает
+const foreign = req => { try { return !!req.headers.origin && new URL(req.headers.origin).host !== req.headers.host; } catch (e) { return true; } };
+
+const server = http.createServer((req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=()');
+  if (req.method === 'GET' || req.method === 'HEAD') return serveWeb(req, res);
+  const refuse = (code, error) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ error })); };
+  if (req.method !== 'POST') return refuse(405, 'Метод не поддерживается');
+  if (foreign(req)) return refuse(403, 'Запрос с чужого сайта отклонён');
+  const ip = ipOf(req);
+  if (limited(ip, 600, 60000)) return refuse(429, 'Слишком много запросов, подождите минуту');
+  res.setHeader('Cache-Control', 'no-store');
   const parts = []; let size = 0;
   req.on('data', d => { size += d.length; if (size > 5600000) req.destroy(); else parts.push(d); });
   req.on('end', async () => {
     let out, body;
     try { body = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { out = [400, 'Ошибка запроса']; }
     if (!out && size > 100000 && !(body.action === 'story_post' || (body.action === 'send' && body.media) || (body.action === 'profile' && size < 500000))) out = [400, 'Слишком большой запрос'];
+    if (!out && ['register', 'login', 'qr_new'].includes(body?.action) && limited(ip + ':auth', 30, 300000)) out = [429, 'Слишком много попыток. Подождите 5 минут'];
     if (!out) {
       try { out = await inTurn(() => handle(body)); }
       catch (e) { console.error(e); out = [503, 'Хранилище временно недоступно, попробуйте позже']; }
@@ -588,6 +616,9 @@ http.createServer((req, res) => {
     res.writeHead(out[0], { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(out[0] === 200 ? out[1] : { error: out[1] }));
   });
-}).listen(process.env.PORT || 3000, () => {
+});
+server.requestTimeout = 30000;
+server.headersTimeout = 15000;
+server.listen(process.env.PORT || 3000, () => {
   if (!durable) console.warn('ВНИМАНИЕ: Upstash не настроен, балансы Mac пропадут при перезапуске на Render');
 });
