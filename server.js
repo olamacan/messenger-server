@@ -157,7 +157,25 @@ function unlockToken(password, a) {
   catch (e) { return null; }   // неверный пароль
 }
 
+// ---------- вход на компьютере по QR ----------
+const qrs = new Map();
 async function handle(q) {
+  if (q.action === 'qr_new' || q.action === 'qr_poll') {
+    for (const [k, v] of qrs) if (v.until < Date.now()) qrs.delete(k);
+    if (q.action === 'qr_new') {
+      if (qrs.size >= 200) return [429, 'Подождите минуту'];
+      const code = require('crypto').randomBytes(5).toString('hex'), secret = require('crypto').randomBytes(24).toString('hex');
+      qrs.set(code, { secret, until: Date.now() + 120000 });
+      let png = '';
+      try { png = (await require('qrcode').toDataURL((process.env.RENDER_EXTERNAL_URL || 'https://messenger-server-6bg4.onrender.com') + '/?qr=' + code, { width: 260 })).split(',')[1]; } catch {}
+      return [200, { code, secret, png }];
+    }
+    const found = [...qrs].find(([, v]) => v.secret === q.secret);
+    if (!found) return [404, 'Код устарел'];
+    if (!found[1].account) return [200, {}];
+    qrs.delete(found[0]);
+    return [200, found[1].account];
+  }
   const id = cut(q.user, 20).toLowerCase(), token = cut(q.token, 64);
   let me = users.get(id);
   if (q.action === 'register' || q.action === 'login') {
@@ -264,6 +282,12 @@ async function handle(q) {
     const ice = [{ urls: 'stun:stun.l.google.com:19302' }];
     if (process.env.TURN_URL) ice.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USER, credential: process.env.TURN_PASS });
     return [200, { list, ice }];
+  }
+  if (q.action === 'qr_ok') {
+    const entry = qrs.get(cut(q.code, 20).toLowerCase().trim());
+    if (!entry || entry.until < Date.now() || entry.account) return [404, 'Код неверный или устарел'];
+    entry.account = { user: me.user, token: q.token, name: me.name || me.user, about: me.about || '', city: me.city || '', photo: me.photo || '' };
+    return [200, {}];
   }
   if (q.action === 'typing') { me.typing = { to: cut(q.to, 20).toLowerCase(), time: Date.now() }; return [200, {}]; }
   if (q.action === 'read' || q.action === 'react') {

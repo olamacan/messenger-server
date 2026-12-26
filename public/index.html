@@ -89,7 +89,7 @@ function settings(){main.replaceChildren(face(),el('h2',S.name,'center'),el('sma
 card(item('👤','#f4544c','Мой профиль',me),item('🌐','#a86cf0','Язык',()=>{lang=lang==='ru'?'en':'ru';try{localStorage.lang=lang}catch{}show()},lang==='ru'?'Русский':'English')),
 card(item('🔖','#3e88f7','Избранное',()=>go('*')),item('🗄','#40b8e8','Архив',()=>{tab='chats';archive=true;show()}),item('⭕','#34c759','Мои истории',()=>{tab='stories';mineOnly=true;show()})),
 card(item('🪙','#f7a30a','Купить Mac',shop),item('⭐','#a86cf0','Mac и Premium',()=>{tab='mac';show()},info.balance+' ›'),item('🎁','#f7a30a','Мои подарки',async()=>{const g=await gifts(S.user.toLowerCase(),true);sub('Мои подарки');main.replaceChildren(el('small','Нажмите на подарок, чтобы продать'),g)})),
-card(item('🔔','#f4544c','Уведомления',async()=>{if(!window.Notification)throw Error('На iPhone сначала добавьте сайт на экран «Домой»');err.textContent=await Notification.requestPermission()==='granted'?'Уведомления включены':'Уведомления запрещены в настройках телефона'})),
+card(item('💻','#3e88f7','Войти на компьютере',()=>qrLogin(prompt('Код с экрана компьютера',''))),item('🔔','#f4544c','Уведомления',async()=>{if(!window.Notification)throw Error('На iPhone сначала добавьте сайт на экран «Домой»');err.textContent=await Notification.requestPermission()==='granted'?'Уведомления включены':'Уведомления запрещены в настройках телефона'})),
 card(item('🚪','#f4544c','Выйти из аккаунта',logout)))}
 
 function dialog(){const c=S.chats[open],saved=open==='*',input=field('Сообщение…'),name=el('b',saved?'Избранное':title(c));
@@ -155,6 +155,7 @@ async function poll(){if(!S||!reg||polling)return;polling=true;try{const a=await
 if(s.type==='offer'){if(S.chats[s.from]?.blocked)continue;if(CL)signal({peer:s.from,cid:s.cid},'busy').catch(()=>{});else{chat({user:s.from,name:s.name});ringing(s)}}
 else if(CL&&s.cid===CL.cid){if(s.type==='answer')await CL.pc?.setRemoteDescription({type:'answer',sdp:s.sdp});else hangup(null,s.type==='busy'?'Абонент занят':'')}}}catch{}polling=false}
 setInterval(poll,1500);addEventListener('pagehide',()=>hangup('end'));
+async function qrLogin(code){if(!code)return;if(!confirm('Войти в ваш аккаунт на компьютере? Подтверждайте, только если этот код сейчас на ВАШЕМ экране.'))return;await api('qr_ok',{code});err.textContent='Вход на компьютере подтверждён'}
 async function addContact(){const q=(prompt('Добавить контакт','@')||'').replace('@','').trim().toLowerCase();if(!q)return;const u=(await api('search',{q})).users.find(x=>x.user.toLowerCase()===q);if(!u)throw Error('Пользователь не найден (он должен быть в сети)');chat(u).contact=1;save();show()}
 function shop(){sub('Купить Mac');const star=el('div','🪙','coin');main.replaceChildren(star,el('h2','Купить Mac','center'),el('small','Баланс: '+info.balance+' Mac','center'),...[[100,'1.99'],[250,'5.09'],[500,'9.99'],[1000,'19.99'],[2500,'50.90'],[10000,'199.00'],[35000,'709.00']].map(([n,price])=>{const b=btn('',async()=>{if(!confirm('Отправить заявку @macans на '+n+' Mac ('+price+' $)?'))return;const text='Заявка на покупку: '+n+' Mac ('+price+' $)';await api('send',{to:'macans',text});const c=chat({user:'macans'});c.added=1;c.msgs.push({text,mine:true,time:Date.now()});save();err.textContent='Заявка отправлена'});b.className='pack';b.append(el('span','🪙 '+n.toLocaleString('ru')+' Mac'),el('em',price+' $'));return b}))}
 async function stories(){const a=await api('stories'),my=S.user.toLowerCase(),groups={};
@@ -204,5 +205,6 @@ function logout(){if(!confirm('Выйти из аккаунта @'+S.user+'? Ч�
 localStorage['macans-'+S.user.toLowerCase()]=JSON.stringify({ack:S.ack,chats:S.chats});delete localStorage.macans;S=null;location.reload()}
 function start(){S.chats['*']||={user:'',name:'Избранное',msgs:[],unread:0,added:1,pinned:true};save();show();sync().then(()=>{if(!open&&tab==='chats')fill()})}
 new MutationObserver(()=>{const x=tr(err.textContent);if(x!==err.textContent)err.textContent=x}).observe(err,{childList:true});
-S?start():login(false);setInterval(sync,2000);navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
+S?start():login(false);
+const QRC=new URLSearchParams(location.search).get('qr');if(QRC&&S){history.replaceState(null,'','/');setTimeout(()=>qrLogin(QRC).catch(e=>err.textContent=e.message),2500)}setInterval(sync,2000);navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
 </script></html>
