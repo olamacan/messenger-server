@@ -67,7 +67,7 @@ btn('Сохранить копию чатов',()=>{const l=el('a');l.href=URL.c
 btn('Загрузить чаты (копия или history.json)',async()=>{const d=JSON.parse((await(await pick('.json')).text()).replace(/^\uFEFF/,''));
 if(Array.isArray(d))for(const h of d){const id=h.user?h.id:'*',x=S.chats[id]||={user:h.user,name:h.name,msgs:[],unread:0};Object.assign(x,{added:1,pinned:h.pinned,archived:h.archived,blocked:h.blocked,alias:h.alias});merge(x,h.messages.map(m=>({text:m.text,mine:m.mine,gift:m.gift,time:(m.time-621355968000000000)/1e4+new Date().getTimezoneOffset()*6e4})))}
 else for(const [id,h] of Object.entries(d)){const x=S.chats[id]||={...h,msgs:[]};merge(x,h.msgs)}save();err.textContent='Чаты загружены'}),
-btn('Мой ключ',()=>prompt('Никому не показывайте',S.token)),el('small','Мои подарки (нажмите, чтобы продать)'));main.append(await gifts(my,true))}
+btn('Выйти из аккаунта',logout),el('small','Мои подарки (нажмите, чтобы продать)'));main.append(await gifts(my,true))}
 function merge(c,list){const key=m=>m.mine+m.text+Math.round(m.time/6e4),have=new Set(c.msgs.map(key));c.msgs.push(...list.filter(m=>!have.has(key(m))));c.msgs.sort((a,b)=>a.time-b.time)}
 async function mac(){const a=await api('mac'),kids=[el('b',a.balance+' Mac'),el('small',a.premium>Date.now()?'Premium до '+new Date(a.premium).toLocaleDateString('ru'):'Premium не подключён')];
 for(const [plan,t] of [['month','Premium на месяц: 1000 Mac'],['year','Premium на год: 7000 Mac']])kids.push(btn(t,async()=>{if(confirm(t+'?')){await api('buypremium',{plan});show()}}));
@@ -91,9 +91,25 @@ if(u.hash&&u.hash!==S.hash){const p=await api('photo',{to:my});[S.photo,S.banner
 let got=false;for(const m of a.messages){if(m.id<=S.ack)continue;S.ack=m.id;const id=m.from.user.toLowerCase(),c=chat(m.from);if(c.blocked)continue;c.added=1;c.msgs.push({text:m.text,gift:m.gift,time:Date.now()});if(open!==id)c.unread++;if(!c.muted)navigator.vibrate?.(150);got=true}
 if(got){save();if(open){if(main.querySelector('.msg')||!main.firstChild)draw()}else if(tab==='chats')fill()}
 }catch(e){err.textContent=e.message||'Нет связи'}busy=false}
-function login(){const n=field('Имя'),u=field('@username'),t=field('Ключ с компьютера (если есть аккаунт)');head.replaceChildren(el('b','macans'));
-main.replaceChildren(n,u,t,btn('Войти',async()=>{const token=t.value.trim()||Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
-S={name:n.value.trim(),user:u.value.trim().replace('@',''),token,ack:0,chats:{}};try{await api('profile',{keep:true,name:S.name});reg=true;start()}catch(e){S=null;throw e}}))}
+function login(signUp){
+const n=field('Имя'),u=field('@username'),p=field('Пароль'),p2=field('Повторите пароль');p.type=p2.type='password';u.autocomplete='username';p.autocomplete=signUp?'new-password':'current-password';
+head.replaceChildren(el('b',signUp?'Регистрация':'Вход в macans'));
+const go=btn(signUp?'Зарегистрироваться':'Войти',async()=>{const user=u.value.trim().replace('@',''),password=p.value,id=user.toLowerCase();
+if(!/^[a-z0-9_]{3,20}$/.test(id))throw Error('@username: 3–20 латинских букв, цифр или _');
+if(password.length<6)throw Error('Пароль: минимум 6 символов');
+if(signUp&&!n.value.trim())throw Error('Введите имя');
+if(signUp&&password!==p2.value)throw Error('Пароли не совпадают');
+let token=signUp?Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''):'';
+go.disabled=true;go.textContent='Подключение…';
+try{S={user,token};const a=await api(signUp?'register':'login',{password});
+let old={};try{old=JSON.parse(localStorage['macans-'+id])}catch{}
+S={user,token:signUp?token:a.token,name:(signUp?n.value.trim():a.name)||user,about:a.about||'',city:a.city||'',ack:old.ack||0,chats:old.chats||{}};
+[S.photo,S.banner]=unpack(a.photo);S.hash=a.photo?String(Date.now()):'';reg=false;start()}
+catch(e){S=null;go.disabled=false;go.textContent=signUp?'Зарегистрироваться':'Войти';throw e}});
+const swap=btn(signUp?'Уже есть аккаунт? Войти':'Нет аккаунта? Регистрация',()=>login(!signUp));swap.style.background='none';
+main.replaceChildren(el('small',signUp?'Придумайте @username и пароль':'Введите ваш @username и пароль'),...(signUp?[n,u,p,p2]:[u,p]),go,swap)}
+function logout(){if(!confirm('Выйти из аккаунта @'+S.user+'? Чтобы войти снова, нужен пароль.'))return;
+localStorage['macans-'+S.user.toLowerCase()]=JSON.stringify({ack:S.ack,chats:S.chats});delete localStorage.macans;S=null;location.reload()}
 function start(){S.chats['*']||={user:'',name:'Избранное',msgs:[],unread:0,added:1,pinned:true};save();show();sync().then(()=>{if(!open&&tab==='chats')fill()})}
-S?start():login();setInterval(sync,2000);navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
+S?start():login(false);setInterval(sync,2000);navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
 </script></html>

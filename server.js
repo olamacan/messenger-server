@@ -135,21 +135,71 @@ async function restoreGifts() {
   await save(entries);
 }
 
+// ---------- пароли ----------
+// Сам пароль не хранится. Токен аккаунта лежит зашифрованным ключом из пароля: открыть его можно только зная пароль.
+const authKey = id => 'macans:auth:' + id;
+const profileKey = id => 'macans:profile:' + id;
+const keyOf = (password, salt) => crypto.scryptSync(password, salt, 32);
+const fails = new Map();   // @username -> { n, until }
+
+function lockToken(password, token) {
+  const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', keyOf(password, salt), iv);
+  const data = Buffer.concat([c.update(token, 'utf8'), c.final()]);
+  return { salt: salt.toString('base64'), iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') };
+}
+
+function unlockToken(password, a) {
+  const b = s => Buffer.from(s, 'base64');
+  const d = crypto.createDecipheriv('aes-256-gcm', keyOf(password, b(a.salt)), b(a.iv));
+  d.setAuthTag(b(a.tag));
+  try { return Buffer.concat([d.update(b(a.data)), d.final()]).toString('utf8'); }
+  catch (e) { return null; }   // неверный пароль
+}
+
 async function handle(q) {
   const id = cut(q.user, 20).toLowerCase(), token = cut(q.token, 64);
   let me = users.get(id);
+  if (q.action === 'register' || q.action === 'login') {
+    const password = String(q.password || '');
+    if (!/^[a-z0-9_]{3,20}$/.test(id)) return [400, '@username: 3–20 латинских букв, цифр или _'];
+    if (password.length < 6 || password.length > 64) return [400, 'Пароль: от 6 до 64 символов'];
+    const auth = await load(authKey(id));
+    if (q.action === 'register') {
+      if (token.length < 20) return [400, 'Ошибка запроса'];
+      const hash = hashOf(token), owner = await load(ownerKey(id));
+      // старый аккаунт без пароля может задать его только со своим токеном
+      if (auth || (owner && owner !== hash) || (me && me.token !== token)) return [409, 'Этот @username уже занят'];
+      await save([[ownerKey(id), hash], [authKey(id), lockToken(password, token)]]);
+      return [200, {}];
+    }
+    const f = fails.get(id) || { n: 0, until: 0 };
+    if (f.until > Date.now()) return [429, 'Слишком много попыток. Подождите 5 минут'];
+    const saved = auth && unlockToken(password, auth);
+    if (!saved) {
+      f.n++;
+      if (f.n >= 5) { f.n = 0; f.until = Date.now() + 300000; }
+      fails.set(id, f);
+      return [403, 'Неверный @username или пароль'];
+    }
+    fails.delete(id);
+    return [200, { token: saved, ...((await load(profileKey(id))) || {}) }];
+  }
   if (q.action === 'profile') {
     if (!/^[a-z0-9_]{3,20}$/.test(id) || token.length < 20) return [400, 'Неверный @username'];
     if (me && me.token !== token) return [409, 'Этот @username уже занят'];
     const hash = hashOf(token), owner = await load(ownerKey(id));
-    if (owner && owner !== hash) return [409, 'Этот @username уже занят'];
+    if (!owner) return [401, 'Нужна регистрация'];
+    if (owner !== hash) return [409, 'Этот @username уже занят'];
     if (!me && users.size >= 2000) return [503, 'Сервер заполнен'];
     const { premium = 0, look = {} } = await wallet(hash);
-    if (!owner) await save([[ownerKey(id), hash]]);
     if (!me) users.set(id, me = { token, queue: [] });
     if (q.keep === true) for (const k of ['name', 'about', 'city', 'photo', 'hash']) if (me[k] !== undefined) q[k] = me[k];
     Object.assign(me, { user: cut(q.user, 20), name: cut(q.name, 30) || id, about: cut(q.about, 120), city: cut(q.city, 40),
       photo: cut(q.photo, 80000), hash: cut(q.hash, 40), premium, look, seen: Date.now() });
+    // профиль нужен на сервере, чтобы он вернулся при входе с другого компьютера
+    const profile = { name: me.name, about: me.about, city: me.city, photo: me.photo };
+    if (JSON.stringify(await load(profileKey(id))) !== JSON.stringify(profile)) await save([[profileKey(id), profile]]);
     return [200, {}];
   }
   if (!me || me.token !== token) return [401, 'Нужна регистрация'];
