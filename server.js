@@ -6,15 +6,26 @@ const crypto = require('crypto');
 const users = new Map();
 let seq = Date.now();
 const cut = (s, n) => String(s || '').slice(0, n);
-const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, hash: u.hash, online: Date.now() - u.seen < 15000 });
+const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, hash: u.hash, premium: u.premium > Date.now(), online: Date.now() - u.seen < 15000 });
 
 // Подарки и их цены в Mac. Цены проверяет сервер, поэтому подменить их из приложения нельзя.
 const GIFTS = {
   heart: { name: 'Сердечко', price: 15 },
-  rocket: { name: 'Ракетка', price: 30 },
-  bear: { name: 'Мишка', price: 10 },
-  beer: { name: 'Бутылка пива', price: 50 }
+  rocket: { name: 'Ракетка', price: 50 },
+  bear: { name: 'Мишка', price: 15 },
+  beer: { name: 'Бутылка пива', price: 50 },
+  box: { name: 'Коробка', price: 25 },
+  rose: { name: 'Роза', price: 25 },
+  cake: { name: 'Торт', price: 50 },
+  bouquet: { name: 'Букет', price: 50 },
+  champagne: { name: 'Шампанское', price: 50 },
+  trophy: { name: 'Кубок', price: 100 },
+  ring: { name: 'Кольцо', price: 100 },
+  diamond: { name: 'Алмаз', price: 100 }
 };
+// за сколько куплены подарки, отправленные до появления продажи
+const OLD_PRICES = { heart: 15, rocket: 30, bear: 10, beer: 50 };
+const sellPrice = g => Math.floor((g.paid || OLD_PRICES[g.gift] || 0) * 0.85);
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
 
 // ---------- постоянное хранилище ----------
@@ -128,10 +139,11 @@ async function handle(q) {
     const hash = hashOf(token), owner = await load(ownerKey(id));
     if (owner && owner !== hash) return [409, 'Этот @username уже занят'];
     if (!me && users.size >= 2000) return [503, 'Сервер заполнен'];
+    const premium = (await wallet(hash)).premium || 0;
     if (!owner) await save([[ownerKey(id), hash]]);
     if (!me) users.set(id, me = { token, queue: [] });
     Object.assign(me, { user: cut(q.user, 20), name: cut(q.name, 30) || id, about: cut(q.about, 120), city: cut(q.city, 40),
-      photo: cut(q.photo, 80000), hash: cut(q.hash, 40), seen: Date.now() });
+      photo: cut(q.photo, 80000), hash: cut(q.hash, 40), premium, seen: Date.now() });
     return [200, {}];
   }
   if (!me || me.token !== token) return [401, 'Нужна регистрация'];
@@ -152,7 +164,7 @@ async function handle(q) {
   }
   if (q.action === 'mac') {
     const w = await wallet(myHash);
-    return [200, { balance: w.balance, history: w.history, durable }];
+    return [200, { balance: w.balance, history: w.history, durable, premium: w.premium || 0 }];
   }
   if (q.action === 'givemac') {
     if (ADMIN_KEY.length < 8) return [403, 'Выдача Mac выключена: задайте на сервере ADMIN_KEY (от 8 символов)'];
@@ -165,12 +177,33 @@ async function handle(q) {
     await save([[walletKey(hash), w]]);
     return [200, { to: target, amount, total: w.balance }];
   }
+  if (q.action === 'givepremium') {
+    if (ADMIN_KEY.length < 8 || !sameKey(q.key)) return [403, 'Неверный админ-ключ'];
+    const target = cut(q.to, 20).toLowerCase(), days = { month: 30, year: 365 }[q.plan];
+    if (!days) return [400, 'Срок: month или year'];
+    const hash = await load(ownerKey(target));
+    if (!hash) return [404, 'Пользователь @' + target + ' ещё не регистрировался'];
+    const w = await wallet(hash), premium = Math.max(Date.now(), w.premium || 0) + days * 86400000;
+    await save([[walletKey(hash), { ...w, premium }]]);
+    if (users.has(target)) users.get(target).premium = premium;
+    return [200, { to: target, until: premium }];
+  }
+  if (q.action === 'sell') {
+    await restoreGifts();
+    const w = await wallet(myHash), gifts = [...(w.gifts || [])];
+    const i = gifts.findIndex(g => g.gift === q.gift && g.time === Number(q.time));
+    if (i < 0) return [404, 'Этот подарок уже продан'];
+    const [sold] = gifts.splice(i, 1), amount = sellPrice(sold);
+    const next = changed({ ...w, gifts }, amount, 'Продажа подарка «' + GIFTS[sold.gift].name + '»');
+    await save([[walletKey(myHash), next]]);
+    return [200, { balance: next.balance }];
+  }
   if (q.action === 'gifts') {
     await restoreGifts();
     const hash = await load(ownerKey(cut(q.to, 20).toLowerCase()));
     const gifts = hash ? (await wallet(hash)).gifts || [] : [];
     const senders = [...new Set(gifts.map(g => g.from.toLowerCase()))];
-    return [200, { gifts, users: senders.map(x => users.get(x)).filter(Boolean).map(info) }];
+    return [200, { gifts: gifts.map(g => ({ ...g, sell: sellPrice(g) })), users: senders.map(x => users.get(x)).filter(Boolean).map(info) }];
   }
   if (q.action === 'search') {
     const s = cut(q.q, 20).toLowerCase();
@@ -197,7 +230,7 @@ async function handle(q) {
     // подарок лежит вместе с кошельком и не пропадёт, если сервер уснёт до того, как получатель зайдёт
     const message = { id: ++seq, from: info(me), text: 'Подарок: ' + gift.name, gift: key };
     const paid = changed(mine, -gift.price, 'Подарок «' + gift.name + '» для @' + to.user);
-    const received = [{ gift: key, from: me.user, name: me.name, time: Date.now() }, ...(theirs.gifts || [])].slice(0, 300);
+    const received = [{ gift: key, from: me.user, name: me.name, time: Date.now(), paid: gift.price }, ...(theirs.gifts || [])].slice(0, 300);
     await save([[walletKey(myHash), paid], [walletKey(toHash), { ...theirs, pending: [...theirs.pending, message], gifts: received }]]);
     return [200, { balance: paid.balance }];
   }
