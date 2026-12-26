@@ -1,33 +1,137 @@
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
 const users = new Map();
 let seq = Date.now();
 const cut = (s, n) => String(s || '').slice(0, n);
 const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, hash: u.hash, online: Date.now() - u.seen < 15000 });
 
-function handle(q) {
+// Подарки и их цены в Mac. Цены проверяет сервер, поэтому подменить их из приложения нельзя.
+const GIFTS = {
+  heart: { name: 'Сердечко', price: 15 },
+  rocket: { name: 'Ракетка', price: 30 },
+  bear: { name: 'Мишка', price: 10 },
+  beer: { name: 'Бутылка пива', price: 50 }
+};
+const ADMIN_KEY = process.env.ADMIN_KEY || '';
+
+// ---------- постоянное хранилище ----------
+// Render на бесплатном тарифе стирает файлы при каждом засыпании, поэтому балансы лежат в Upstash Redis.
+// Без этих переменных пишем в файл: годится только для проверки на своём компьютере.
+const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL || '';
+const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const durable = !!(REDIS_URL && REDIS_TOKEN);
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
+let fileData = null;
+const cache = new Map();
+
+async function redis(command) {
+  const res = await fetch(REDIS_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + REDIS_TOKEN },
+    body: JSON.stringify(command), signal: AbortSignal.timeout(8000) });
+  const out = await res.json();
+  if (!res.ok || out.error) throw new Error(out.error || 'Redis ' + res.status);
+  return out.result;
+}
+
+function readFileData() {
+  if (fileData) return fileData;
+  try { fileData = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
+  catch (e) { if (e.code !== 'ENOENT') throw e; fileData = {}; }
+  return fileData;
+}
+
+// Ошибка чтения не превращается в «пусто»: иначе можно затереть чужой баланс нулём.
+async function load(key) {
+  if (cache.has(key)) return cache.get(key);
+  let value;
+  if (durable) { const raw = await redis(['GET', key]); value = raw === null ? null : JSON.parse(raw); }
+  else value = readFileData()[key] || null;
+  cache.set(key, value);
+  return value;
+}
+
+// Все записи одной командой: перевод не может пройти наполовину.
+async function save(entries) {
+  if (durable) await redis(['MSET', ...entries.flatMap(([k, v]) => [k, JSON.stringify(v)])]);
+  else {
+    const next = { ...readFileData() };
+    for (const [k, v] of entries) next[k] = v;
+    fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(next));
+    fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
+    fileData = next;
+  }
+  for (const [k, v] of entries) cache.set(k, v);
+}
+
+// @username закрепляется за токеном навсегда, кошелёк принадлежит токену
+const ownerKey = id => 'macans:owner:' + id;
+const walletKey = hash => 'macans:wallet:' + hash;
+const hashOf = token => crypto.createHash('sha256').update(token).digest('hex');
+const wallet = async hash => (await load(walletKey(hash))) || { balance: 0, history: [], pending: [] };
+const entry = (amount, text) => ({ time: Date.now(), amount, text });
+const changed = (w, amount, text) => ({ ...w, balance: w.balance + amount, history: [entry(amount, text), ...w.history].slice(0, 100) });
+
+function sameKey(given) {
+  const a = crypto.createHash('sha256').update(String(given || '')).digest();
+  const b = crypto.createHash('sha256').update(ADMIN_KEY).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function handle(q) {
   const id = cut(q.user, 20).toLowerCase(), token = cut(q.token, 64);
   let me = users.get(id);
   if (q.action === 'profile') {
     if (!/^[a-z0-9_]{3,20}$/.test(id) || token.length < 20) return [400, 'Неверный @username'];
     if (me && me.token !== token) return [409, 'Этот @username уже занят'];
-    if (!me) { if (users.size >= 2000) return [503, 'Сервер заполнен']; users.set(id, me = { token, queue: [] }); }
+    const hash = hashOf(token), owner = await load(ownerKey(id));
+    if (owner && owner !== hash) return [409, 'Этот @username уже занят'];
+    if (!me && users.size >= 2000) return [503, 'Сервер заполнен'];
+    if (!owner) await save([[ownerKey(id), hash]]);
+    if (!me) users.set(id, me = { token, queue: [] });
     Object.assign(me, { user: cut(q.user, 20), name: cut(q.name, 30) || id, about: cut(q.about, 120), city: cut(q.city, 40),
-      photo: cut(q.photo, 40000), hash: cut(q.hash, 40), seen: Date.now() });
+      photo: cut(q.photo, 80000), hash: cut(q.hash, 40), seen: Date.now() });
     return [200, {}];
   }
   if (!me || me.token !== token) return [401, 'Нужна регистрация'];
   me.seen = Date.now();
+  const myHash = hashOf(token);
+
   if (q.action === 'sync') {
-    me.queue = me.queue.filter(m => m.id > Number(q.ack || 0));
+    const ack = Number(q.ack || 0);
+    me.queue = me.queue.filter(m => m.id > ack);
+    let w = await wallet(myHash);
+    if (w.pending.some(m => m.id <= ack)) {
+      w = { ...w, pending: w.pending.filter(m => m.id > ack) };
+      await save([[walletKey(myHash), w]]);
+    }
     const watch = Array.isArray(q.watch) ? q.watch.slice(0, 200) : [];
-    return [200, { messages: me.queue, users: watch.map(w => users.get(String(w))).filter(Boolean).map(info) }];
+    return [200, { messages: me.queue.concat(w.pending).sort((a, b) => a.id - b.id),
+      users: watch.map(x => users.get(String(x))).filter(Boolean).map(info), balance: w.balance }];
+  }
+  if (q.action === 'mac') {
+    const w = await wallet(myHash);
+    return [200, { balance: w.balance, history: w.history, durable }];
+  }
+  if (q.action === 'givemac') {
+    if (ADMIN_KEY.length < 8) return [403, 'Выдача Mac выключена: задайте на сервере ADMIN_KEY (от 8 символов)'];
+    if (!sameKey(q.key)) return [403, 'Неверный админ-ключ'];
+    const target = cut(q.to, 20).toLowerCase(), amount = Number(q.amount);
+    if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) return [400, 'Количество Mac: целое число от 1 до 1000000'];
+    const hash = await load(ownerKey(target));
+    if (!hash) return [404, 'Пользователь @' + target + ' ещё не регистрировался'];
+    const w = changed(await wallet(hash), amount, 'Зачисление от администратора');
+    await save([[walletKey(hash), w]]);
+    return [200, { to: target, amount, total: w.balance }];
   }
   if (q.action === 'search') {
     const s = cut(q.q, 20).toLowerCase();
     if (s.length < 3) return [200, { users: [] }];
     return [200, { users: [...users].filter(([k]) => k !== id && k.startsWith(s)).slice(0, 10).map(([, u]) => info(u)) }];
   }
-  const to = users.get(cut(q.to, 20).toLowerCase());
+
+  const toId = cut(q.to, 20).toLowerCase(), to = users.get(toId);
   if (!to) return [404, 'Пользователь не найден'];
   if (q.action === 'photo') return [200, { photo: to.photo }];
   if (q.action === 'send') {
@@ -35,17 +139,41 @@ function handle(q) {
     to.queue.push({ id: ++seq, from: info(me), text: cut(q.text, 2000) });
     return [200, {}];
   }
+  if (q.action === 'gift') {
+    const key = String(q.gift);
+    if (!Object.hasOwn(GIFTS, key)) return [400, 'Нет такого подарка'];
+    const gift = GIFTS[key], toHash = hashOf(to.token);
+    if (toHash === myHash) return [400, 'Нельзя подарить самому себе'];
+    const mine = await wallet(myHash), theirs = await wallet(toHash);
+    if (mine.balance < gift.price) return [402, 'Не хватает Mac: нужно ' + gift.price + ', у вас ' + mine.balance];
+    if (theirs.pending.length >= 200) return [429, 'У получателя слишком много непрочитанных'];
+    // подарок лежит вместе с кошельком и не пропадёт, если сервер уснёт до того, как получатель зайдёт
+    const message = { id: ++seq, from: info(me), text: 'Подарок: ' + gift.name, gift: key };
+    const paid = changed(mine, -gift.price, 'Подарок «' + gift.name + '» для @' + to.user);
+    await save([[walletKey(myHash), paid], [walletKey(toHash), { ...theirs, pending: [...theirs.pending, message] }]]);
+    return [200, { balance: paid.balance }];
+  }
   return [400, 'Неизвестный запрос'];
 }
+
+// запросы выполняются по очереди, чтобы одни и те же Mac нельзя было потратить дважды
+let queue = Promise.resolve();
+const inTurn = job => { const result = queue.then(job); queue = result.catch(() => {}); return result; };
 
 http.createServer((req, res) => {
   if (req.method !== 'POST') return res.end('MESSENGER OK');
   const parts = []; let size = 0;
   req.on('data', d => { size += d.length; if (size > 100000) req.destroy(); else parts.push(d); });
-  req.on('end', () => {
-    let out;
-    try { out = handle(JSON.parse(Buffer.concat(parts).toString('utf8'))); } catch (e) { out = [400, 'Ошибка запроса']; }
+  req.on('end', async () => {
+    let out, body;
+    try { body = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { out = [400, 'Ошибка запроса']; }
+    if (!out) {
+      try { out = await inTurn(() => handle(body)); }
+      catch (e) { console.error(e); out = [503, 'Хранилище временно недоступно, попробуйте позже']; }
+    }
     res.writeHead(out[0], { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(out[0] === 200 ? out[1] : { error: out[1] }));
   });
-}).listen(process.env.PORT || 3000);
+}).listen(process.env.PORT || 3000, () => {
+  if (!durable) console.warn('ВНИМАНИЕ: Upstash не настроен, балансы Mac пропадут при перезапуске на Render');
+});
