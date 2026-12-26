@@ -15,6 +15,14 @@ small{color:#8e8e93;display:block;font-size:15px;overflow:hidden;text-overflow:e
 .card{background:#1c1c1e;border-radius:24px;padding:0 16px}.card>*{border:0;border-bottom:1px solid #333;border-radius:0;background:none;width:100%;padding:13px 0;display:flex;align-items:center;gap:14px;text-align:left}.card>:last-child{border:0}.card i{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-style:normal;font-size:18px}.card em{margin-left:auto;color:#8e8e93;font-style:normal}
 .msg{max-width:80%;align-self:flex-start;background:#212123;padding:8px 13px;border-radius:19px;white-space:pre-wrap;overflow-wrap:anywhere}.mine{align-self:flex-end;background:#3e6fd0}.msg img{width:130px;display:block}.msg small{font-size:11px;color:#bbc;text-align:right}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.grid button{background:#1c1c1e;border-radius:18px;padding:8px}.grid img,.media{width:100%}.banner{width:100%;aspect-ratio:3;object-fit:cover;border-radius:20px}.err{color:#ff8a80;text-align:center;font-size:14px}[hidden]{display:none}
+html{background:#000}body{width:100%;max-width:480px;margin:0 auto}
+.gp{display:block;width:72px;height:72px;margin:0 auto;background-size:2400% 100%;animation:gp 2s steps(24,jump-none) infinite}@keyframes gp{to{background-position:100% 0}}.msg .gp{width:120px;height:120px}
+.grid button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px;line-height:1.3}.grid button small{font-size:12px;max-width:100%;white-space:nowrap}.grid button b{background:#3e88f7;border-radius:10px;padding:1px 10px;margin-top:4px;font-size:12px}
+.hero{background:linear-gradient(135deg,#5b4bd6,#3e88f7);border-radius:20px;padding:14px;text-align:center}.hero b{font-size:28px;display:block}.hero small{color:#dde}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two button{background:#1c1c1e;border-radius:16px;padding:10px;font-size:14px;color:#8e8e93}.two b{display:block;color:#c79bff;font-size:17px}
+.card{font-size:15px;border-radius:16px;padding:0 14px}.card>*{padding:9px 0;min-height:42px}.card select{margin-left:auto;width:auto;background:none;color:#3e88f7;padding:0}.card option{background:#1c1c1e}.card i{width:28px;height:28px;font-size:15px}
+.title{color:#8e8e93;font-size:13px;margin:4px 14px -4px;text-transform:uppercase}.plus{color:#34c759}.minus{color:#ff6b60}.card b{margin-left:auto;white-space:nowrap}
+.apply{padding:9px;font-size:15px}
 </style>
 <header></header><div class="err"></div><main></main><footer></footer><nav></nav><input type="file" hidden>
 <script>
@@ -28,6 +36,7 @@ const el=(t,text,cls)=>{const e=document.createElement(t);if(text!=null)e.textCo
 const btn=(t,fn)=>{const b=el('button',t);b.onclick=async()=>{try{err.textContent='';await fn()}catch(e){err.textContent=e.message}};return b};
 const field=(h,v='')=>{const i=el('input');i.placeholder=h;i.value=v;i.autocapitalize='off';return i};
 const img=(src,cls)=>{const i=el('img',null,cls);i.src=src;return i};
+const gift=k=>{const d=el('i',null,'gp');d.style.backgroundImage='url(gift_'+k+'.png)';return d};
 async function api(action,data){const r=await fetch('/',{method:'POST',body:JSON.stringify({action,user:S.user,token:S.token,...data})});const a=await r.json();if(!r.ok){if(r.status===401)reg=false;throw Error(a.error)}return a}
 const pick=accept=>new Promise(ok=>{const f=$('input[type=file]');f.accept=accept;f.value='';f.onchange=()=>ok(f.files[0]);f.click()});
 const dataURL=f=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)});
@@ -56,7 +65,7 @@ const plus=btn('⊕',()=>{tab='stories';show()});
 if(tab==='chats')head.replaceChildren(archive?btn('‹',()=>{archive=false;show()}):btn('Изм.',()=>{tab='settings';show()}),el('b',archive?'Архив':'Чаты'),plus,btn('✎',()=>{find=true;show()}));
 else if(tab==='contacts')head.replaceChildren(el('b','Контакты'));
 else if(tab==='settings')head.replaceChildren(el('b',''),btn('Изм.',me));
-else head.replaceChildren(btn('‹',()=>{tab=tab==='mac'?'settings':'chats';show()}),el('b',tab==='mac'?'Mac и Premium':'Истории'),el('span',info.balance+' Mac'));
+else head.replaceChildren(btn('‹',()=>{tab=tab==='mac'?'settings':'chats';show()}),el('b',tab==='mac'?'Mac и Premium':'Истории'),el('span',tab==='mac'?'':info.balance+' Mac'));
 if(['contacts','chats','settings'].includes(tab)){const un=Object.values(S.chats).reduce((s,c)=>s+(c.unread||0),0);for(const [k,i,l] of [['contacts','👤','Контакты'],['chats','💬','Чаты'+(un?' ('+un+')':'')],['settings','⚙️','Настройки']]){const b=btn('',()=>{tab=k;archive=false;show()});b.append(el('i',i),l);if(k===tab)b.className='on';nav.append(b)}}
 ({chats,contacts,settings,stories,mac}[tab])()?.catch?.(e=>err.textContent=e.message)}
 function contacts(){main.replaceChildren(...Object.entries(S.chats).filter(([id])=>id!=='*').sort(([,a],[,b])=>a.name.localeCompare(b.name)).map(([id,c])=>{const r=row(id,c);r.querySelector('small').textContent=c.online?'в сети':'@'+c.user;r.querySelector('aside').remove();return r}))}
@@ -74,11 +83,11 @@ function dialog(){const c=S.chats[open],saved=open==='*',input=field('Сообщ
 name.onclick=()=>saved||profile(open);head.replaceChildren(btn('←',()=>{open=null;show()}),name,btn('⋮',menu));
 const send=btn('➤',async()=>{const text=input.value.trim();if(!text)return;if(c.blocked)throw Error('Сначала разблокируйте');send.disabled=true;try{if(!saved)await api('send',{to:open,text});c.msgs.push({text,mine:true,time:Date.now()});input.value='';save();draw()}finally{send.disabled=false}});
 input.onkeydown=e=>{if(e.key==='Enter')send.click()};if(!saved)foot.append(btn('🎁',giftShop));foot.append(input,send);draw()}
-function draw(){main.replaceChildren(...S.chats[open].msgs.map(m=>{const d=el('div',m.text,'msg'+(m.mine?' mine':''));if(m.gift in GIFTS)d.prepend(img('gift_'+m.gift+'.png'));d.append(el('small',new Date(m.time).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})));return d}));main.scrollTop=main.scrollHeight}
+function draw(){main.replaceChildren(...S.chats[open].msgs.map(m=>{const d=el('div',m.text,'msg'+(m.mine?' mine':''));if(m.gift in GIFTS)d.prepend(gift(m.gift));d.append(el('small',new Date(m.time).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})));return d}));main.scrollTop=main.scrollHeight}
 function menu(){const c=S.chats[open],act=(t,f)=>btn(t,()=>{f();save();show()});
 main.replaceChildren(act(c.pinned?'Открепить':'Закрепить',()=>c.pinned=!c.pinned),act(c.archived?'Из архива':'В архив',()=>c.archived=!c.archived),act(c.muted?'Включить звук':'Выключить звук',()=>c.muted=!c.muted),act('Переименовать',()=>c.alias=prompt('Новое имя',c.alias||c.name)||''),act(c.blocked?'Разблокировать':'Заблокировать',()=>c.blocked=!c.blocked),act('Очистить историю',()=>{if(confirm('Очистить?'))c.msgs=[]}),act('Удалить чат',()=>{if(confirm('Удалить?')){delete S.chats[open];open=null}}),act('Назад',()=>{}))}
-function giftShop(){const g=el('div',null,'grid');for(const [k,p] of Object.entries(GIFTS)){const b=btn('',async()=>{if(!confirm('Подарить за '+p+' Mac?'))return;info.balance=(await api('gift',{to:open,gift:k})).balance;S.chats[open].msgs.push({text:'Вы отправили подарок',gift:k,mine:true,time:Date.now()});save();draw()});b.append(img('gift_'+k+'.png'),el('small',p+' Mac'));g.append(b)}main.replaceChildren(g,btn('Назад',draw))}
-async function gifts(user,mine){const g=el('div',null,'grid');for(const x of (await api('gifts',{to:user})).gifts){const b=btn('',async()=>{if(mine&&confirm('Продать за '+x.sell+' Mac?')){info.balance=(await api('sell',{gift:x.gift,time:x.time})).balance;b.remove()}});b.append(img('gift_'+x.gift+'.png'),el('small','от '+x.name));g.append(b)}return g}
+function giftShop(){const g=el('div',null,'grid');for(const [k,p] of Object.entries(GIFTS)){const b=btn('',async()=>{if(!confirm('Подарить за '+p+' Mac?'))return;info.balance=(await api('gift',{to:open,gift:k})).balance;S.chats[open].msgs.push({text:'Вы отправили подарок',gift:k,mine:true,time:Date.now()});save();draw()});b.append(gift(k),el('b',p+' Mac'));g.append(b)}main.replaceChildren(g,btn('Назад',draw))}
+async function gifts(user,mine){const g=el('div',null,'grid');for(const x of (await api('gifts',{to:user})).gifts){const b=btn('',async()=>{if(mine&&confirm('Продать за '+x.sell+' Mac?')){info.balance=(await api('sell',{gift:x.gift,time:x.time})).balance;b.remove()}});b.append(gift(x.gift),el('small','от '+x.name));if(mine)b.append(el('b','Продать '+x.sell));g.append(b)}return g}
 async function profile(id){const c=S.chats[id],p=pics[id];main.replaceChildren(...(p?.b?[img(jpg(p.b),'banner')]:[]),avatar(id,c),el('b',title(c)),el('small','@'+c.user+' · '+(c.city||'')),el('div',c.about),btn('Назад',draw));main.append(await gifts(id))}
 async function restore(){const d=JSON.parse((await(await pick('.json')).text()).replace(/^\uFEFF/,''));
 if(Array.isArray(d))for(const h of d){const id=h.user?h.id:'*',x=S.chats[id]||={user:h.user,name:h.name,msgs:[],unread:0};Object.assign(x,{added:1,pinned:h.pinned,archived:h.archived,blocked:h.blocked,alias:h.alias});merge(x,h.messages.map(m=>({text:m.text,mine:m.mine,gift:m.gift,time:(m.time-621355968000000000)/1e4+new Date().getTimezoneOffset()*6e4})))}
@@ -93,12 +102,17 @@ card(item('@','#7d6cf0','Имя пользователя',()=>{},'@'+S.user),ite
 function password(){const o=field('Текущий пароль (если уже есть)'),p=field('Новый пароль (от 6 символов)'),r=field('Повторите пароль');o.type=p.type=r.type='password';
 sub('Пароль',me);main.replaceChildren(card(o,p,r),btn('Сохранить',async()=>{if(p.value.length<6)throw Error('Пароль: минимум 6 символов');if(p.value!==r.value)throw Error('Пароли не совпадают');await api('password',{old:o.value,password:p.value});S.hasPass=true;save();me();err.textContent='Пароль сохранён'}))}
 function merge(c,list){const key=m=>m.mine+m.text+Math.round(m.time/6e4),have=new Set(c.msgs.map(key));c.msgs.push(...list.filter(m=>!have.has(key(m))));c.msgs.sort((a,b)=>a.time-b.time)}
-async function mac(){const a=await api('mac'),kids=[el('b',a.balance+' Mac'),el('small',a.premium>Date.now()?'Premium до '+new Date(a.premium).toLocaleDateString('ru'):'Premium не подключён')];
-for(const [plan,t] of [['month','Premium на месяц: 1000 Mac'],['year','Premium на год: 7000 Mac']])kids.push(btn(t,async()=>{if(confirm(t+'?')){await api('buypremium',{plan});show()}}));
-if(a.premium>Date.now()){const sel=(list,v)=>{const s=el('select');list.forEach(([val,t])=>{const o=el('option',t);o.value=val;s.append(o)});s.value=v;return s};const b=sel(BADGES.map(x=>[x,x||'без значка']),info.look.badge||''),col=sel(['белый','бирюзовый','синий','розовый','золотой','зелёный'].map((t,i)=>[i,t]),info.look.color||0),hid=sel([[0,'показывать «в сети»'],[1,'скрывать «в сети»']],info.look.hidden?1:0);
-kids.push(b,col,hid,btn('Применить оформление',()=>api('look',{badge:b.value,color:+col.value,hidden:hid.value==='1'})))}
-if(info.role)kids.push(btn('Админка',admin));
-kids.push(...a.history.map(h=>{const r=el('div',null,'row');r.append(el('div',h.text),el('b',h.amount));return r}));if(tab==='mac'&&!open)main.replaceChildren(...kids)}
+async function mac(){const a=await api('mac'),on=a.premium>Date.now();
+const hero=el('div',null,'hero');hero.append(el('b',a.balance.toLocaleString('ru')+' Mac'),el('small',on?'⭐ Premium до '+new Date(a.premium).toLocaleDateString('ru'):'Premium не подключён'));
+const plans=el('div',null,'two');for(const [plan,l,price] of [['month','Месяц',1000],['year','Год',7000]]){const b=btn('',async()=>{if(confirm('Premium ('+l+') за '+price+' Mac?')){await api('buypremium',{plan});show()}});b.append(el('b',price+' Mac'),'Premium · '+l);plans.append(b)}
+const kids=[hero,plans];
+if(on){const line=(text,list,v)=>{const r=el('div',text),s=el('select');list.forEach(([val,name])=>{const o=el('option',name);o.value=val;s.append(o)});s.value=v;r.append(s);return[r,s]};
+const [r1,b]=line('Значок',BADGES.map(x=>[x,x||'нет']),info.look.badge||''),[r2,col]=line('Цвет имени',['белый','бирюзовый','синий','розовый','золотой','зелёный'].map((x,i)=>[i,x]),info.look.color||0),[r3,hid]=line('Статус «в сети»',[[0,'виден'],[1,'скрыт']],info.look.hidden?1:0);
+const ok=btn('Применить оформление',async()=>{await api('look',{badge:b.value,color:+col.value,hidden:hid.value==='1'});err.textContent='Сохранено'});ok.className='apply';
+kids.push(el('div','Оформление','title'),card(r1,r2,r3),ok)}
+if(info.role)kids.push(card(item('🛠','#8e8e93','Админка',admin)));
+if(a.history.length)kids.push(el('div','История','title'),card(...a.history.map(h=>{const r=el('div',h.text);r.append(el('b',(h.amount>0?'+':'')+h.amount.toLocaleString('ru'),h.amount>0?'plus':'minus'));return r})));
+if(tab==='mac'&&!open)main.replaceChildren(...kids)}
 function admin(){const to=field('@username'),key=field('Админ-ключ'),n=field('Сколько Mac'),go=(t,action,data)=>btn(t,async()=>{await api(action,{to:to.value.replace('@',''),key:key.value,...data()});err.textContent='Готово'});
 main.replaceChildren(to,key,n,go('Выдать Mac','givemac',()=>({amount:+n.value})),go('Premium на месяц','givepremium',()=>({plan:'month'})),go('Premium на год','givepremium',()=>({plan:'year'})),go('Сделать админом','setadmin',()=>({on:true})),go('Снять админа','setadmin',()=>({on:false})),go('Забанить','ban',()=>({on:true})),go('Разбанить','ban',()=>({on:false})),btn('Назад',show))}
 async function stories(){const text=field('Подпись'),a=await api('stories');
