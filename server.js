@@ -6,7 +6,10 @@ const crypto = require('crypto');
 const users = new Map();
 let seq = Date.now();
 const cut = (s, n) => String(s || '').slice(0, n);
-const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, hash: u.hash, premium: u.premium > Date.now(), online: Date.now() - u.seen < 15000 });
+const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, hash: u.hash, premium: u.premium > Date.now(),
+  badge: u.premium > Date.now() ? (u.look || {}).badge || '' : '', color: u.premium > Date.now() ? (u.look || {}).color || 0 : 0,
+  online: !(u.premium > Date.now() && (u.look || {}).hidden) && Date.now() - u.seen < 15000 });
+const PREMIUM = { month: { days: 30, price: 1000 }, year: { days: 365, price: 7000 } };
 
 // Подарки и их цены в Mac. Цены проверяет сервер, поэтому подменить их из приложения нельзя.
 const GIFTS = {
@@ -141,11 +144,11 @@ async function handle(q) {
     const hash = hashOf(token), owner = await load(ownerKey(id));
     if (owner && owner !== hash) return [409, 'Этот @username уже занят'];
     if (!me && users.size >= 2000) return [503, 'Сервер заполнен'];
-    const premium = (await wallet(hash)).premium || 0;
+    const { premium = 0, look = {} } = await wallet(hash);
     if (!owner) await save([[ownerKey(id), hash]]);
     if (!me) users.set(id, me = { token, queue: [] });
     Object.assign(me, { user: cut(q.user, 20), name: cut(q.name, 30) || id, about: cut(q.about, 120), city: cut(q.city, 40),
-      photo: cut(q.photo, 80000), hash: cut(q.hash, 40), premium, seen: Date.now() });
+      photo: cut(q.photo, 80000), hash: cut(q.hash, 40), premium, look, seen: Date.now() });
     return [200, {}];
   }
   if (!me || me.token !== token) return [401, 'Нужна регистрация'];
@@ -161,9 +164,37 @@ async function handle(q) {
       await save([[walletKey(myHash), w]]);
     }
     const watch = Array.isArray(q.watch) ? q.watch.slice(0, 200) : [];
-    return [200, { messages: me.queue.concat(w.pending).sort((a, b) => a.id - b.id),
+    // premium берётся из базы, поэтому виден и у тех, кто не в сети
+    const premiums = {};
+    for (const x of watch.map(String)) {
+      const hash = await load(ownerKey(x));
+      const other = hash && await wallet(hash);
+      if (!other) continue;
+      const on = other.premium > Date.now(), look = other.look || {};
+      premiums[x] = { premium: on, badge: on ? look.badge || '' : '', color: on ? look.color || 0 : 0 };
+    }
+    return [200, { premiums, messages: me.queue.concat(w.pending).sort((a, b) => a.id - b.id),
       users: watch.map(x => users.get(String(x))).filter(Boolean).map(info), balance: w.balance,
+      premiumUntil: w.premium || 0, look: w.look || {},
       role: OWNER && id === OWNER ? 'owner' : w.admin ? 'admin' : '' }];
+  }
+  if (q.action === 'buypremium') {
+    const plan = Object.hasOwn(PREMIUM, q.plan) && PREMIUM[q.plan];
+    if (!plan) return [400, 'Срок: month или year'];
+    const w = await wallet(myHash);
+    if (w.balance < plan.price) return [402, 'Не хватает Mac: нужно ' + plan.price + ', у вас ' + w.balance];
+    const premium = Math.max(Date.now(), w.premium || 0) + plan.days * 86400000;
+    await save([[walletKey(myHash), changed({ ...w, premium }, -plan.price, 'macans premium')]]);
+    me.premium = premium;
+    return [200, {}];
+  }
+  if (q.action === 'look') {
+    const w = await wallet(myHash);
+    if (!(w.premium > Date.now())) return [403, 'Нужен macans premium'];
+    const look = { badge: cut(q.badge, 2), color: Math.min(5, Math.max(0, Number(q.color) | 0)), hidden: q.hidden === true };
+    await save([[walletKey(myHash), { ...w, look }]]);
+    me.look = look;
+    return [200, {}];
   }
   if (q.action === 'mac') {
     const w = await wallet(myHash);
@@ -232,7 +263,7 @@ async function handle(q) {
   if (q.action === 'photo') return [200, { photo: to.photo }];
   if (q.action === 'send') {
     if (to.queue.length >= 200) return [429, 'У получателя слишком много непрочитанных'];
-    to.queue.push({ id: ++seq, from: info(me), text: cut(q.text, 2000) });
+    to.queue.push({ id: ++seq, from: info(me), text: cut(q.text, me.premium > Date.now() ? 4000 : 2000) });
     return [200, {}];
   }
   if (q.action === 'gift') {
