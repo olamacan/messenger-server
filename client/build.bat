@@ -1,0 +1,22 @@
+@echo off
+cd /d "%~dp0"
+if not exist macans.ico (echo ERROR: macans.ico is not in this folder & goto end)
+for %%g in (heart rocket bear beer box rose cake bouquet champagne trophy ring diamond cat moon panda unicorn crown dragon) do if not exist gift_%%g.png (echo ERROR: gift_%%g.png is not in this folder & goto end)
+if not exist Auth.cs (echo ERROR: Auth.cs is not in this folder & goto end)
+if not exist Gifts.cs (echo ERROR: Gifts.cs is not in this folder & goto end)
+findstr /c:"macans" Messenger.cs >nul || (echo ERROR: Messenger.cs is OLD. Replace it with the new one. & goto end)
+taskkill /f /im Messenger.exe >nul 2>&1
+taskkill /f /im macans.exe >nul 2>&1
+> Config.cs echo static class Config { public const string Server = "https://messenger-server-6bg4.onrender.com"; }
+set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
+if not exist "%CSC%" set CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe
+for %%d in ("%CSC%") do set WPF=%%~dpdWPF
+"%CSC%" /nologo /lib:"%WPF%" /r:PresentationCore.dll /r:PresentationFramework.dll /r:WindowsBase.dll /r:WindowsFormsIntegration.dll /r:System.Xaml.dll /codepage:65001 /target:winexe /out:macans.exe /win32icon:macans.ico /resource:macans.ico,macans.ico /resource:gift_heart.png,gift_heart.png /resource:gift_cat.png,gift_cat.png /resource:gift_moon.png,gift_moon.png /resource:gift_panda.png,gift_panda.png /resource:gift_unicorn.png,gift_unicorn.png /resource:gift_crown.png,gift_crown.png /resource:gift_dragon.png,gift_dragon.png /resource:gift_rocket.png,gift_rocket.png /resource:gift_bear.png,gift_bear.png /resource:gift_beer.png,gift_beer.png /resource:gift_box.png,gift_box.png /resource:gift_rose.png,gift_rose.png /resource:gift_cake.png,gift_cake.png /resource:gift_bouquet.png,gift_bouquet.png /resource:gift_champagne.png,gift_champagne.png /resource:gift_trophy.png,gift_trophy.png /resource:gift_ring.png,gift_ring.png /resource:gift_diamond.png,gift_diamond.png /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll Messenger.cs Gifts.cs Menus.cs Stories.cs Auth.cs Config.cs > errors.txt 2>&1
+set RESULT=%ERRORLEVEL%
+type errors.txt
+if not "%RESULT%"=="0" (echo BUILD FAILED - send errors.txt & goto end)
+if exist Messenger.exe del Messenger.exe
+echo OK: macans.exe
+start "" macans.exe
+:end
+pause
