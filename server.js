@@ -79,6 +79,46 @@ function sameKey(given) {
   return crypto.timingSafeEqual(a, b);
 }
 
+async function allKeys(prefix) {
+  if (!durable) return Object.keys(readFileData()).filter(k => k.startsWith(prefix));
+  const found = new Set();
+  let cursor = '0';
+  do {
+    const [next, keys] = await redis(['SCAN', cursor, 'MATCH', prefix + '*', 'COUNT', '500']);
+    keys.forEach(k => found.add(k));
+    cursor = String(next);
+  } while (cursor !== '0');
+  return [...found];
+}
+
+// Подарки, отправленные до появления раздела в профиле, восстанавливаются из истории трат. Один раз.
+const RESTORED = 'macans:restored-gifts';
+async function restoreGifts() {
+  if (await load(RESTORED)) return;
+  const names = new Map();   // токен -> @username отправителя
+  for (const key of await allKeys(ownerKey(''))) names.set(await load(key), key.slice(ownerKey('').length));
+  const found = new Map();   // токен получателя -> подарки
+  for (const key of await allKeys(walletKey(''))) {
+    const from = names.get(key.slice(walletKey('').length));
+    if (!from) continue;
+    for (const h of (await load(key)).history) {
+      const match = /^Подарок «(.+)» для @(\w+)$/.exec(h.text);
+      const gift = match && h.amount < 0 && Object.keys(GIFTS).find(k => GIFTS[k].name === match[1]);
+      const to = gift && await load(ownerKey(match[2].toLowerCase()));
+      if (!to) continue;
+      if (!found.has(to)) found.set(to, []);
+      found.get(to).push({ gift, from, name: from, time: h.time });
+    }
+  }
+  const entries = [[RESTORED, true]];
+  for (const [hash, list] of found) {
+    const w = await wallet(hash), have = w.gifts || [];
+    const missing = list.filter(g => !have.some(x => x.gift === g.gift && Math.abs(x.time - g.time) < 5000));
+    if (missing.length) entries.push([walletKey(hash), { ...w, gifts: [...have, ...missing].sort((a, b) => b.time - a.time).slice(0, 300) }]);
+  }
+  await save(entries);
+}
+
 async function handle(q) {
   const id = cut(q.user, 20).toLowerCase(), token = cut(q.token, 64);
   let me = users.get(id);
@@ -126,6 +166,7 @@ async function handle(q) {
     return [200, { to: target, amount, total: w.balance }];
   }
   if (q.action === 'gifts') {
+    await restoreGifts();
     const hash = await load(ownerKey(cut(q.to, 20).toLowerCase()));
     const gifts = hash ? (await wallet(hash)).gifts || [] : [];
     const senders = [...new Set(gifts.map(g => g.from.toLowerCase()))];
