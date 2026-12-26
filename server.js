@@ -196,6 +196,38 @@ async function handle(q) {
     me.look = look;
     return [200, {}];
   }
+  if (q.action.startsWith('story') || q.action === 'stories') {
+    const now = Date.now(), all = (await load('macans:stories')) || [];
+    const list = all.filter(s => s.until > now), writes = all.filter(s => s.until <= now).map(s => ['macans:img:' + s.id, null]);
+    const w = await wallet(myHash), story = list.find(s => s.id === q.sid);
+    let out = {};
+    if (q.action === 'stories') out = { stories: [...list].reverse().map(s => ({ id: s.id, user: s.user, name: s.name, text: s.text,
+      likes: s.likes.length, seen: s.views.includes(myHash), left: Math.ceil((s.until - now) / 3600000) })) };
+    else if (q.action === 'story_post') {
+      if (w.banned) return [403, 'Вы заблокированы администратором'];
+      if (!(w.premium > now)) return [403, 'Истории доступны только с macans premium'];
+      if (list.filter(s => s.hash === myHash).length >= 5 || list.length >= 200) return [429, 'Слишком много активных историй'];
+      const photo = String(q.photo || '');
+      if (!photo || photo.length > 90000) return [400, 'Картинка слишком большая'];
+      const sid = crypto.randomUUID();
+      list.push({ id: sid, hash: myHash, user: me.user, name: me.name, text: cut(q.text, 120), until: now + (q.hours === 48 ? 48 : 24) * 3600000, views: [], likes: [] });
+      writes.push(['macans:img:' + sid, photo]);
+    } else {
+      if (!story) return [404, 'История уже исчезла'];
+      const canDelete = story.hash === myHash || id === OWNER || !!w.admin;
+      if (q.action === 'story_del') {
+        if (!canDelete) return [403, 'Нет прав'];
+        list.splice(list.indexOf(story), 1);
+        writes.push(['macans:img:' + story.id, null]);
+      } else {
+        if (q.action === 'story_like') story.likes = story.likes.includes(myHash) ? story.likes.filter(x => x !== myHash) : [...story.likes, myHash];
+        else if (story.hash !== myHash && !story.views.includes(myHash)) story.views.push(myHash);
+        out = { photo: q.action === 'story' ? await load('macans:img:' + story.id) : '', likes: story.likes.length, views: story.views.length, canDelete };
+      }
+    }
+    await save([['macans:stories', list], ...writes]);
+    return [200, out];
+  }
   if (q.action === 'mac') {
     const w = await wallet(myHash);
     return [200, { balance: w.balance, history: w.history, durable, premium: w.premium || 0 }];
