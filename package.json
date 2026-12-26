@@ -1,1 +1,1 @@
-{ "name": "messenger-server", "version": "1.0.0", "scripts": { "start": "node server.js" } }
+{ "name": "messenger-server", "version": "1.2.0", "engines": { "node": ">=18" }, "scripts": { "start": "node server.js" } }
