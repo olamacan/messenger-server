@@ -1,0 +1,90 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>macans</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#17212b">
+<style>
+*{box-sizing:border-box;margin:0}html,body{height:100%}
+body{background:#0e1621;color:#fff;font:16px system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header,footer{display:flex;gap:8px;padding:10px;background:#17212b;align-items:center}
+header b{flex:1;font-size:18px}main{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
+input,button{font:inherit;color:#fff;border:0;border-radius:18px;padding:10px 14px;background:#242f3d;min-width:0}
+button{background:#2b5278}input{user-select:text}footer input{flex:1}
+.row{padding:12px;background:#17212b;border-radius:12px;display:flex;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.row small{color:#8a9bab;display:block}.msg{max-width:80%;padding:8px 12px;border-radius:14px;background:#182533;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.mine{align-self:flex-end;background:#2b5278}.msg img{width:110px;display:block}
+.gifts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.gifts img{width:100%}.err{color:#ff8a80;text-align:center;font-size:14px}
+</style>
+<header></header><div class="err"></div><main></main><footer></footer>
+<script>
+const $=s=>document.querySelector(s), head=$('header'), main=$('main'), foot=$('footer'), err=$('.err');
+const GIFTS={heart:15,rocket:50,bear:15,beer:50,box:25,rose:25,cake:50,bouquet:50,champagne:50,trophy:100,ring:100,diamond:100};
+const read=()=>{try{return JSON.parse(localStorage.macans)}catch{return null}};
+let S=read(), open=null, registered=false, busy=false, balance=0;
+const save=()=>{try{localStorage.macans=JSON.stringify(S)}catch{err.textContent='Память телефона заполнена'}};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+const btn=(text,fn)=>{const b=el('button',text);b.onclick=fn;return b};
+const field=hint=>{const i=el('input');i.placeholder=hint;i.autocapitalize='off';return i};
+async function api(action,data){
+  const r=await fetch('/',{method:'POST',body:JSON.stringify({action,user:S.user,token:S.token,...data})});
+  const a=await r.json(); if(!r.ok){if(r.status===401)registered=false;throw Error(a.error)} return a;
+}
+const chat=u=>{const id=u.user.toLowerCase(), c=S.chats[id]||=({user:u.user,msgs:[],unread:0});c.name=u.name||c.name||u.user;if('online'in u)c.online=u.online;return c};
+function login(){
+  const name=field('Имя'), user=field('@username'), token=field('Ключ с компьютера (если аккаунт уже есть)');
+  head.replaceChildren(el('b','macans'));
+  main.replaceChildren(name,user,token,btn('Войти',async()=>{
+    const old=token.value.trim(), bytes=crypto.getRandomValues(new Uint8Array(32));
+    S={name:name.value.trim(),user:user.value.trim().replace('@',''),token:old||[...bytes].map(b=>b.toString(16).padStart(2,'0')).join(''),keep:!!old,ack:0,chats:{}};
+    try{await register();save();err.textContent='';show()}catch(e){err.textContent=e.message;S=null}
+  }));
+}
+async function register(){await api('profile',{name:S.name,keep:S.keep});registered=true}
+function show(){
+  foot.replaceChildren();
+  if(!open){
+    const q=field('Поиск по @username (от 3 букв)');
+    head.replaceChildren(el('b','Чаты'),el('span',balance+' Mac'),btn('Ключ',()=>{main.replaceChildren(el('p','Никому не показывайте этот ключ:'));const i=field('');i.value=S.token;i.readOnly=true;main.append(i,btn('Назад',show))}));
+    const found=el('div'), list=el('div');
+    const row=c=>{const r=el('div','','row'), t=el('div',(c.online?'🟢 ':'')+c.name), last=c.msgs?.at(-1);t.append(el('small',last?last.text.slice(0,40):'@'+c.user));r.append(t,el('span',c.unread?String(c.unread):''));r.onclick=()=>{open=chat(c).user.toLowerCase();S.chats[open].unread=0;save();show()};return r};
+    q.oninput=async()=>{try{const a=await api('search',{q:q.value.replace('@','')});found.replaceChildren(...a.users.map(row))}catch(e){err.textContent=e.message}};
+    main.replaceChildren(q,found,list); list.id='list';
+    list.append(...Object.values(S.chats).sort((a,b)=>(b.msgs.at(-1)?.time||0)-(a.msgs.at(-1)?.time||0)).map(row));
+    list.style.cssText=found.style.cssText='display:flex;flex-direction:column;gap:6px';
+    return;
+  }
+  const c=S.chats[open], input=field('Сообщение…');
+  head.replaceChildren(btn('←',()=>{open=null;show()}),el('b',c.name));
+  const send=btn('➤',async()=>{const text=input.value.trim();if(!text)return;send.disabled=true;
+    try{await api('send',{to:open,text});c.msgs.push({text,mine:1,time:Date.now()});input.value='';save();draw();err.textContent=''}catch(e){err.textContent=e.message}send.disabled=false});
+  input.onkeydown=e=>{if(e.key==='Enter')send.click()};
+  foot.append(btn('🎁',gifts),input,send); draw();
+}
+function draw(){
+  const c=S.chats[open];
+  main.replaceChildren(...c.msgs.map(m=>{const d=el('div',m.text,'msg'+(m.mine?' mine':''));if(m.gift in GIFTS){const i=el('img');i.src='gift_'+m.gift+'.png';d.prepend(i)}return d}));
+  main.scrollTop=main.scrollHeight;
+}
+function gifts(){
+  const g=el('div','','gifts');
+  for(const [k,price] of Object.entries(GIFTS)){
+    const b=btn('',async()=>{if(!confirm('Подарить за '+price+' Mac?'))return;
+      try{balance=(await api('gift',{to:open,gift:k})).balance;S.chats[open].msgs.push({text:'Вы отправили подарок',gift:k,mine:1,time:Date.now()});save();draw()}catch(e){err.textContent=e.message}});
+    const i=el('img');i.src='gift_'+k+'.png';b.append(i,el('div',price+' Mac'));g.append(b);
+  }
+  main.replaceChildren(el('p','Баланс: '+balance+' Mac'),g,btn('Назад',draw));
+}
+async function sync(){
+  if(!S||busy||!S.token)return;busy=true;
+  try{
+    if(!registered)await register();
+    const a=await api('sync',{ack:S.ack,watch:Object.keys(S.chats)});
+    a.users.forEach(chat);balance=a.balance;let got=false;
+    for(const m of a.messages){if(m.id<=S.ack)continue;S.ack=m.id;const c=chat(m.from);c.msgs.push({text:m.text,gift:m.gift,time:Date.now()});if(open!==m.from.user.toLowerCase())c.unread++;got=true}
+    if(got){save();if(open){if(!main.querySelector('.gifts'))draw()}else if(!main.querySelector('input')?.value)show()}
+    err.textContent='';
+  }catch(e){err.textContent=e.message||'Нет связи с сервером'}
+  busy=false;
+}
+S?show():login(); setInterval(sync,2000); sync();
+navigator.serviceWorker?.register('sw.js');
+</script></html>
