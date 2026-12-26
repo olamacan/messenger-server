@@ -64,7 +64,7 @@ async function load(key) {
   let value;
   if (durable) { const raw = await redis(['GET', key]); value = raw === null ? null : JSON.parse(raw); }
   else value = readFileData()[key] || null;
-  cache.set(key, value);
+  if (!(durable && key.startsWith('macans:img:'))) cache.set(key, value);   // видео не держим в памяти
   return value;
 }
 
@@ -78,7 +78,7 @@ async function save(entries) {
     fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
     fileData = next;
   }
-  for (const [k, v] of entries) cache.set(k, v);
+  for (const [k, v] of entries) if (durable && k.startsWith('macans:img:')) cache.delete(k); else cache.set(k, v);
 }
 
 // @username закрепляется за токеном навсегда, кошелёк принадлежит токену
@@ -208,9 +208,11 @@ async function handle(q) {
       if (!(w.premium > now)) return [403, 'Истории доступны только с macans premium'];
       if (list.filter(s => s.hash === myHash).length >= 5 || list.length >= 200) return [429, 'Слишком много активных историй'];
       const photo = String(q.photo || '');
-      if (!photo || photo.length > 90000) return [400, 'Картинка слишком большая'];
+      const video = q.video === true;
+      if (!photo || photo.length > (video ? 5400000 : 90000)) return [400, 'Файл слишком большой'];
+      if (video && list.filter(s => s.video).length >= 20) return [429, 'Сейчас слишком много видео, попробуйте позже'];
       const sid = crypto.randomUUID();
-      list.push({ id: sid, hash: myHash, user: me.user, name: me.name, text: cut(q.text, 120), until: now + (q.hours === 48 ? 48 : 24) * 3600000, views: [], likes: [] });
+      list.push({ id: sid, hash: myHash, user: me.user, name: me.name, text: cut(q.text, 120), until: now + (q.hours === 48 ? 48 : 24) * 3600000, views: [], likes: [], video });
       writes.push(['macans:img:' + sid, photo]);
     } else {
       if (!story) return [404, 'История уже исчезла'];
@@ -222,7 +224,7 @@ async function handle(q) {
       } else {
         if (q.action === 'story_like') story.likes = story.likes.includes(myHash) ? story.likes.filter(x => x !== myHash) : [...story.likes, myHash];
         else if (story.hash !== myHash && !story.views.includes(myHash)) story.views.push(myHash);
-        out = { photo: q.action === 'story' ? await load('macans:img:' + story.id) : '', likes: story.likes.length, views: story.views.length, canDelete };
+        out = { photo: q.action === 'story' ? await load('macans:img:' + story.id) : '', likes: story.likes.length, views: story.views.length, canDelete, video: !!story.video };
       }
     }
     await save([['macans:stories', list], ...writes]);
@@ -323,10 +325,11 @@ const inTurn = job => { const result = queue.then(job); queue = result.catch(() 
 http.createServer((req, res) => {
   if (req.method !== 'POST') return res.end('MESSENGER OK');
   const parts = []; let size = 0;
-  req.on('data', d => { size += d.length; if (size > 100000) req.destroy(); else parts.push(d); });
+  req.on('data', d => { size += d.length; if (size > 5600000) req.destroy(); else parts.push(d); });
   req.on('end', async () => {
     let out, body;
     try { body = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { out = [400, 'Ошибка запроса']; }
+    if (!out && size > 100000 && body.action !== 'story_post') out = [400, 'Слишком большой запрос'];
     if (!out) {
       try { out = await inTurn(() => handle(body)); }
       catch (e) { console.error(e); out = [503, 'Хранилище временно недоступно, попробуйте позже']; }
