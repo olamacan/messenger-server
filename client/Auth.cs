@@ -35,7 +35,20 @@ class AuthForm : Form {
         Text = "macans"; Icon = AppIcon.Load(32);
         Font = new Font("Segoe UI", 10.5f);
         BackColor = Ui.Back; ForeColor = Ui.Ink;
-        ClientSize = new Size(400, 600);
+        ClientSize = new Size(400, 650);
+        Button qr = new Button { Text = "Войти по QR с телефона", Bounds = new Rectangle(40, 604, 320, 36) };
+        Ui.Flat(qr, Ui.Soft, Ui.Ink);
+        qr.Click += delegate {
+            using (QrForm form = new QrForm()) {
+                if (form.ShowDialog(this) != DialogResult.OK) return;
+                try {
+                    var a = form.Account;
+                    Messenger.SaveAccount(localUser, Get(a, "user"), Get(a, "token"), Get(a, "name"), Get(a, "about"), Get(a, "city"), Get(a, "photo"));
+                    DialogResult = DialogResult.OK;
+                } catch (Exception ex) { error.Text = ex.Message; }
+            }
+        };
+        Controls.Add(qr);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.None;

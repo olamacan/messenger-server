@@ -22,7 +22,7 @@ static class AppIcon {
     }
 }
 
-class Msg { public long Id; public string Author, Text, Gift; public bool Mine; public DateTime Time = DateTime.Now; }
+class Msg { public long Id; public string Author, Text, Gift; public string Media; public bool Mine; public DateTime Time = DateTime.Now; }
 
 class Chat {
     public string Id, Name, User = "", Bio = ""; public bool Added; public long AddedAt; public Image Photo, Banner; public string PhotoHash = ""; public int Unread; public bool IsOnline; public long Seen;
@@ -206,6 +206,13 @@ class GlassList : ListBox {
 
 class ChatView : Panel {
     public Chat Chat;
+    public Action<string> Play;
+    readonly List<KeyValuePair<Rectangle, string>> voices = new List<KeyValuePair<Rectangle, string>>();
+    protected override void OnMouseClick(MouseEventArgs e) {
+        base.OnMouseClick(e);
+        Point at = new Point(e.X, e.Y - AutoScrollPosition.Y);
+        foreach (var v in voices) if (v.Key.Contains(at) && Play != null) { Play(v.Value); return; }
+    }
     // собирать кадр целиком перед показом, чтобы фон не мигал при прокрутке
     protected override CreateParams CreateParams {
         get { CreateParams p = base.CreateParams; p.ExStyle |= 0x02000000; return p; }
@@ -228,6 +235,7 @@ class ChatView : Panel {
     }
     int Draw(Graphics g, bool paint) {
         int y = 16;
+        if (paint) voices.Clear();
         if (Chat == null) return y;
         int max = Math.Max(160, ClientSize.Width * 2 / 3);
         if (paint && Chat.Messages.Count == 0)
@@ -259,6 +267,7 @@ class ChatView : Panel {
             int x = m.Mine ? ClientSize.Width - w - 18 : 18;
             if (paint) {
                 Rectangle bubble = new Rectangle(x, y, w, h);
+                if (m.Media != null) voices.Add(new KeyValuePair<Rectangle, string>(bubble, m.Media));
                 using (GraphicsPath p = Ui.Round(bubble, 22))
                 using (Brush b = new SolidBrush(m.Mine ? Color.FromArgb(22, 92, 84) : Color.FromArgb(31, 39, 46))) g.FillPath(b, p);
                 if (headH > 0) using (Brush c = new SolidBrush(Ui.ColorOf(head))) g.DrawString(head, bold, c, x + 12, y + 8);
@@ -691,6 +700,7 @@ partial class Messenger : Form {
         bottom.Controls.Add(Ui.Pill(input));
         bottom.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 10, BackColor = Color.Transparent });
         bottom.Controls.Add(giftButton); bottom.Controls.Add(gap); bottom.Controls.Add(send);
+        InitVoice();
 
         view.Dock = DockStyle.Fill;
         Panel right = new Panel { Dock = DockStyle.Fill };
@@ -981,7 +991,7 @@ partial class Messenger : Form {
                 string text = Str(m, "text");
                 // после перезапуска сервер может прислать ещё раз то, что уже сохранено
                 if (firstBatch && c.Messages.FindIndex(Math.Max(0, c.Messages.Count - 20), delegate(Msg x) { return !x.Mine && x.Id == id && x.Text == text; }) >= 0) continue;
-                c.Messages.Add(new Msg { Id = id, Author = c.Name, Text = text, Gift = m.ContainsKey("gift") ? Str(m, "gift") : null });
+                c.Messages.Add(new Msg { Id = id, Author = c.Name, Text = text, Gift = m.ContainsKey("gift") ? Str(m, "gift") : null, Media = m.ContainsKey("media") ? Str(m, "media") : null });
                 received = true;
                 if (!IsOnScreen(c)) c.Unread++;
                 RefreshViews(c);
@@ -1534,6 +1544,10 @@ partial class Messenger : Form {
         s.Gap();
         s.Row("user", "Мой аккаунт", "", ShowMine);
         s.Row("wall", "Фон чатов", "", ShowWallMenu);
+        s.Row("user", "Был(а) в сети: недавно", "", delegate { SetRecent(true); });
+        s.Row("user", "Был(а) в сети: точно", "", delegate { SetRecent(false); });
+        s.Row("chats", "Поддержка", "", OpenSupport);
+        s.Row("mac", "Купить Mac", "", BuyMac);
         s.Row("user", "Выйти из аккаунта", "", Logout);
         s.Gap();
         s.Row("star", "macans premium", "", ShowPremium);
@@ -1797,6 +1811,7 @@ partial class Messenger : Form {
                 Dictionary<string, object> x = new Dictionary<string, object>();
                 x["id"] = m.Id; x["author"] = m.Author; x["text"] = m.Text; x["mine"] = m.Mine; x["time"] = m.Time.Ticks;
                 if (m.Gift != null) x["gift"] = m.Gift;
+                if (m.Media != null) x["media"] = m.Media;
                 messages.Add(x);
             }
             Dictionary<string, object> d = new Dictionary<string, object>();
@@ -1831,7 +1846,7 @@ partial class Messenger : Form {
                 c.NameColor = d.ContainsKey("color") ? Convert.ToInt32(d["color"]) : 0;
                 foreach (object item in (System.Collections.IEnumerable)d["messages"]) {
                     Dictionary<string, object> m = (Dictionary<string, object>)item;
-                    c.Messages.Add(new Msg { Id = Convert.ToInt64(m["id"]), Author = Str(m, "author"), Text = Str(m, "text"),
+                    c.Messages.Add(new Msg { Media = m.ContainsKey("media") ? Str(m, "media") : null, Id = Convert.ToInt64(m["id"]), Author = Str(m, "author"), Text = Str(m, "text"),
                         Mine = (bool)m["mine"], Time = new DateTime(Convert.ToInt64(m["time"])),
                         Gift = m.ContainsKey("gift") ? Str(m, "gift") : null });
                 }

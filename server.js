@@ -441,7 +441,7 @@ async function handle(q) {
     const message = { id: ++seq, from: info(me), text: cut(q.text, me.premium > Date.now() ? 4000 : 2000) };
     if (q.media) {
       const data = String(q.media), mid = crypto.randomUUID();
-      if (!/^data:(audio|video)\/(webm|mp4|ogg)[^,]*;base64,/.test(data) || data.length > 1400000) return [400, 'Запись слишком большая'];
+      if (!/^data:(audio|video)\/(webm|mp4|ogg|wav)[^,]*;base64,/.test(data) || data.length > 1400000) return [400, 'Запись слишком большая'];
       const key = 'macans:img:m' + mid;
       await save([[key, { users: [id, toId], data }]]);
       if (durable) await redis(['EXPIRE', key, 2592000]);   // записи хранятся 30 дней
