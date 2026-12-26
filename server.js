@@ -27,6 +27,8 @@ const GIFTS = {
 const OLD_PRICES = { heart: 15, rocket: 30, bear: 10, beer: 50 };
 const sellPrice = g => Math.floor((g.paid || OLD_PRICES[g.gift] || 0) * 0.85);
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
+// ваш @username: только этот аккаунт вместе с ADMIN_KEY выдаёт Mac, premium и админку
+const OWNER = (process.env.OWNER || '').replace('@', '').trim().toLowerCase();
 
 // ---------- постоянное хранилище ----------
 // Render на бесплатном тарифе стирает файлы при каждом засыпании, поэтому балансы лежат в Upstash Redis.
@@ -160,11 +162,24 @@ async function handle(q) {
     }
     const watch = Array.isArray(q.watch) ? q.watch.slice(0, 200) : [];
     return [200, { messages: me.queue.concat(w.pending).sort((a, b) => a.id - b.id),
-      users: watch.map(x => users.get(String(x))).filter(Boolean).map(info), balance: w.balance }];
+      users: watch.map(x => users.get(String(x))).filter(Boolean).map(info), balance: w.balance,
+      role: OWNER && id === OWNER ? 'owner' : w.admin ? 'admin' : '' }];
   }
   if (q.action === 'mac') {
     const w = await wallet(myHash);
     return [200, { balance: w.balance, history: w.history, durable, premium: w.premium || 0 }];
+  }
+  const isOwner = !!OWNER && id === OWNER;
+  if (['givemac', 'givepremium', 'setadmin'].includes(q.action) && !isOwner) return [403, 'Это может только владелец'];
+  if (q.action === 'setadmin' || q.action === 'ban') {
+    if (q.action === 'setadmin' && (ADMIN_KEY.length < 8 || !sameKey(q.key))) return [403, 'Неверный админ-ключ'];
+    if (!isOwner && !(await wallet(myHash)).admin) return [403, 'Нет прав'];
+    const target = cut(q.to, 20).toLowerCase(), hash = await load(ownerKey(target));
+    if (!hash) return [404, 'Пользователь @' + target + ' ещё не регистрировался'];
+    const w = await wallet(hash);
+    if (target === OWNER || (!isOwner && w.admin)) return [403, 'Этого пользователя нельзя изменить'];
+    await save([[walletKey(hash), { ...w, [q.action === 'ban' ? 'banned' : 'admin']: q.on === true }]]);
+    return [200, { to: target }];
   }
   if (q.action === 'givemac') {
     if (ADMIN_KEY.length < 8) return [403, 'Выдача Mac выключена: задайте на сервере ADMIN_KEY (от 8 символов)'];
@@ -213,6 +228,7 @@ async function handle(q) {
 
   const toId = cut(q.to, 20).toLowerCase(), to = users.get(toId);
   if (!to) return [404, 'Пользователь не найден'];
+  if ((q.action === 'send' || q.action === 'gift') && (await wallet(myHash)).banned) return [403, 'Вы заблокированы администратором'];
   if (q.action === 'photo') return [200, { photo: to.photo }];
   if (q.action === 'send') {
     if (to.queue.length >= 200) return [429, 'У получателя слишком много непрочитанных'];
