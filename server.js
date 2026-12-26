@@ -164,6 +164,52 @@ function unlockToken(password, a) {
   catch (e) { return null; }   // неверный пароль
 }
 
+// ---------- история переписки ----------
+const chatKey = (a, b) => 'macans:chat:' + [a, b].sort().join(':');
+async function record(a, b, m) {
+  const entries = [[chatKey(a, b), [...((await load(chatKey(a, b))) || []), { ...m, from: a, time: Date.now() }].slice(-200)]];
+  for (const [x, y] of [[a, b], [b, a]]) {
+    const peers = (await load('macans:peers:' + x)) || [];
+    if (!peers.includes(y)) entries.push(['macans:peers:' + x, [...peers, y]]);
+  }
+  await save(entries);
+}
+// ---------- уведомления (Web Push) ----------
+const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)\//;
+const b64u = x => Buffer.from(x).toString('base64url');
+async function vapid() {
+  let v = await load('macans:vapid');
+  if (!v) {
+    const jwk = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'jwk' });
+    v = { jwk, pub: b64u(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')])) };
+    await save([['macans:vapid', v]]);
+  }
+  return v;
+}
+function encrypt(sub, text) {
+  const ua = Buffer.from(sub.keys.p256dh, 'base64url'), ec = crypto.createECDH('prime256v1'), mine = ec.generateKeys(), salt = crypto.randomBytes(16);
+  const hk = (ikm, s, info, n) => Buffer.from(crypto.hkdfSync('sha256', ikm, s, info, n));
+  const ikm = hk(ec.computeSecret(ua), Buffer.from(sub.keys.auth, 'base64url'), Buffer.concat([Buffer.from('WebPush: info\0'), ua, mine]), 32);
+  const c = crypto.createCipheriv('aes-128-gcm', hk(ikm, salt, 'Content-Encoding: aes128gcm\0', 16), hk(ikm, salt, 'Content-Encoding: nonce\0', 12));
+  const data = Buffer.concat([c.update(Buffer.concat([Buffer.from(text), Buffer.from([2])])), c.final(), c.getAuthTag()]);
+  return Buffer.concat([salt, Buffer.from([0, 0, 16, 0, 65]), mine, data]);
+}
+async function push(user, title, body) {
+  try {
+    const u = users.get(user);
+    if (u && Date.now() - (u.phoneSeen || 0) < 6000) return;   // приложение открыто на телефоне
+    const subs = (await load('macans:push:' + user)) || [];
+    if (!subs.length) return;
+    const v = await vapid(), key = crypto.createPrivateKey({ key: v.jwk, format: 'jwk' });
+    for (const s of subs) {
+      const head = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' })) + '.' + b64u(JSON.stringify({ aud: new URL(s.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: process.env.RENDER_EXTERNAL_URL || 'https://messenger-server-6bg4.onrender.com' }));
+      const jwt = head + '.' + b64u(crypto.sign('sha256', Buffer.from(head), { key, dsaEncoding: 'ieee-p1363' }));
+      fetch(s.endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Authorization: 'vapid t=' + jwt + ', k=' + v.pub, TTL: '86400', Urgency: 'high', 'Content-Encoding': 'aes128gcm' },
+        body: encrypt(s, JSON.stringify({ title, body: String(body).slice(0, 120) })) }).catch(() => {});
+    }
+  } catch (e) { console.error(e.message); }
+}
+
 // ---------- вход на компьютере по QR ----------
 const qrs = new Map();
 async function handle(q) {
@@ -251,6 +297,40 @@ async function handle(q) {
     const m = await load('macans:img:m' + cut(q.mid, 40));
     return m && m.users.includes(id) ? [200, { data: m.data }] : [404, 'Запись удалена'];
   }
+  if (q.action === 'history') {
+    if (q.visible === true) me.phoneSeen = Date.now();
+    const since = Number(q.since) || 0, chats = [];
+    for (const peer of (await load('macans:peers:' + id)) || []) {
+      const msgs = ((await load(chatKey(id, peer))) || []).filter(m => m.id > since);
+      if (msgs.length) chats.push({ peer: users.has(peer) ? info(users.get(peer)) : { user: peer }, msgs });
+    }
+    return [200, { chats }];
+  }
+  if (q.action === 'pushkey') return [200, { key: (await vapid()).pub }];
+  if (q.action === 'subscribe') {
+    const s = q.sub || {};
+    if (!PUSH_HOSTS.test(s.endpoint) || String(s.endpoint).length > 600 || Buffer.from(String(s.keys?.p256dh), 'base64url').length !== 65) return [400, 'Этот браузер не поддерживается'];
+    const old = ((await load('macans:push:' + id)) || []).filter(x => x.endpoint !== s.endpoint);
+    await save([['macans:push:' + id, [...old, { endpoint: s.endpoint, keys: { p256dh: String(s.keys.p256dh), auth: cut(s.keys.auth, 40) } }].slice(-5)]]);
+    return [200, {}];
+  }
+  if (q.action === 'support' || q.action === 'support_list' || q.action === 'support_reply') {
+    const staff = (!!OWNER && id === OWNER) || id === 'macans' || !!(await wallet(myHash)).admin;
+    if (q.action !== 'support' && !staff) return [403, 'Нет прав'];
+    const tickets = (await load('macans:support')) || [];
+    if (q.action === 'support_list') return [200, { tickets }];
+    const who = q.action === 'support' ? id : cut(q.to, 20).toLowerCase();
+    if (!/^[a-z0-9_]{3,20}$/.test(who)) return [400, 'Ошибка запроса'];
+    let msgs = (await load('macans:support:' + who)) || [];
+    const text = cut(q.text, 1000).trim();
+    if (text) {
+      const admin = q.action === 'support_reply';
+      msgs = [...msgs, { admin, text, time: Date.now() }].slice(-100);
+      await save([['macans:support:' + who, msgs], ['macans:support', [{ user: who, wait: !admin }, ...tickets.filter(t => t.user !== who)].slice(0, 200)]]);
+      if (admin) push(who, 'Поддержка macans', text);
+    }
+    return [200, { msgs }];
+  }
   if (q.action === 'sync') {
     const ack = Number(q.ack || 0);
     me.queue = me.queue.filter(m => m.id > ack);
@@ -288,6 +368,7 @@ async function handle(q) {
     if (!to) return [404, 'Пользователь не в сети'];
     const d = q.data || {};
     if (!['offer', 'answer', 'end', 'busy'].includes(d.type)) return [400, 'Ошибка запроса'];
+    if (d.type === 'offer') push(cut(q.to, 20).toLowerCase(), me.name, 'Входящий звонок');
     to.signals = [...(to.signals || []).filter(s => Date.now() - s.time < 45000).slice(-9),
       { from: id, name: me.name, type: d.type, sdp: cut(d.sdp, 30000), video: d.video === true, cid: cut(d.cid, 40), time: Date.now() }];
     return [200, {}];
@@ -437,7 +518,7 @@ async function handle(q) {
   if ((q.action === 'send' || q.action === 'gift') && (await wallet(myHash)).banned) return [403, 'Вы заблокированы администратором'];
   if (q.action === 'photo') return [200, { photo: to.photo }];
   if (q.action === 'send') {
-    if (to.queue.length >= 200) return [429, 'У получателя слишком много непрочитанных'];
+    if (to.queue.length >= 200) to.queue.shift();
     const message = { id: ++seq, from: info(me), text: cut(q.text, me.premium > Date.now() ? 4000 : 2000) };
     if (q.media) {
       const data = String(q.media), mid = crypto.randomUUID();
@@ -449,6 +530,8 @@ async function handle(q) {
       Object.assign(message, { media: mid, kind: circle ? 'circle' : 'voice', text: circle ? '⭕ Видеосообщение' : '🎤 Голосовое сообщение' });
     }
     to.queue.push(message);
+    await record(id, toId, { id: message.id, text: message.text, media: message.media, kind: message.kind });
+    push(toId, me.name, message.text);
     me.typing = null;
     return [200, { id: seq, media: message.media, kind: message.kind, text: message.text }];
   }
@@ -465,6 +548,8 @@ async function handle(q) {
     const paid = changed(mine, -gift.price, 'Подарок «' + gift.name + '» для @' + to.user);
     const received = [{ gift: key, from: me.user, name: me.name, time: Date.now(), paid: gift.price }, ...(theirs.gifts || [])].slice(0, 300);
     await save([[walletKey(myHash), paid], [walletKey(toHash), { ...theirs, pending: [...theirs.pending, message], gifts: received }]]);
+    await record(id, toId, { id: message.id, text: message.text, gift: key });
+    push(toId, me.name, message.text);
     return [200, { balance: paid.balance, id: message.id }];
   }
   return [400, 'Неизвестный запрос'];
