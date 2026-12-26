@@ -8,11 +8,18 @@ let seq = Date.now();
 const cut = (s, n) => String(s || '').slice(0, n);
 const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, hash: u.hash, premium: u.premium > Date.now(),
   badge: u.user.toLowerCase() === 'macans' ? '✔' : u.premium > Date.now() ? (u.look || {}).badge || '' : '', color: u.premium > Date.now() ? (u.look || {}).color || 0 : 0,
-  online: !(u.premium > Date.now() && (u.look || {}).hidden) && Date.now() - u.seen < 15000 });
+  seen: u.recent || (u.premium > Date.now() && (u.look || {}).hidden) ? 0 : u.seen,
+  online: !u.recent && !(u.premium > Date.now() && (u.look || {}).hidden) && Date.now() - u.seen < 15000 });
 const PREMIUM = { month: { days: 30, price: 1000 }, year: { days: 365, price: 7000 } };
 
 // Подарки и их цены в Mac. Цены проверяет сервер, поэтому подменить их из приложения нельзя.
 const GIFTS = {
+  cat: { name: 'Котик', price: 200 },
+  moon: { name: 'Луна', price: 800 },
+  panda: { name: 'Панда', price: 1200 },
+  unicorn: { name: 'Единорог', price: 5000 },
+  crown: { name: 'Корона', price: 8000 },
+  dragon: { name: 'Дракон', price: 10000 },
   heart: { name: 'Сердечко', price: 200 },
   rocket: { name: 'Ракетка', price: 2500 },
   bear: { name: 'Мишка', price: 300 },
@@ -213,11 +220,11 @@ async function handle(q) {
     if (!owner) return [401, 'Нужна регистрация'];
     if (owner !== hash) return [409, 'Этот @username уже занят'];
     if (!me && users.size >= 2000) return [503, 'Сервер заполнен'];
-    const { premium = 0, look = {} } = await wallet(hash);
+    const { premium = 0, look = {}, recent = false } = await wallet(hash);
     if (!me) users.set(id, me = { token, queue: [] });
     if (q.keep === true) for (const k of ['name', 'about', 'city', 'photo', 'hash']) if (me[k] !== undefined) q[k] = me[k];
     Object.assign(me, { user: cut(q.user, 20), name: cut(q.name, 30) || id, about: cut(q.about, 120), city: cut(q.city, 40),
-      photo: cut(q.photo, 80000), hash: cut(q.hash, 40), premium, look, seen: Date.now() });
+      photo: cut(q.photo, 400000), hash: cut(q.hash, 40), premium, look, recent, seen: Date.now() });
     // профиль нужен на сервере, чтобы он вернулся при входе с другого компьютера
     const profile = { name: me.name, about: me.about, city: me.city, photo: me.photo };
     if (JSON.stringify(await load(profileKey(id))) !== JSON.stringify(profile)) await save([[profileKey(id), profile]]);
@@ -234,6 +241,15 @@ async function handle(q) {
     if (auth && !unlockToken(String(q.old || ''), auth)) return [403, 'Неверный текущий пароль'];
     await save([[authKey(id), lockToken(password, token)]]);
     return [200, {}];
+  }
+  if (q.action === 'privacy') {
+    me.recent = q.recent === true;
+    await save([[walletKey(myHash), { ...(await wallet(myHash)), recent: me.recent }]]);
+    return [200, {}];
+  }
+  if (q.action === 'media') {
+    const m = await load('macans:img:m' + cut(q.mid, 40));
+    return m && m.users.includes(id) ? [200, { data: m.data }] : [404, 'Запись удалена'];
   }
   if (q.action === 'sync') {
     const ack = Number(q.ack || 0);
@@ -422,9 +438,19 @@ async function handle(q) {
   if (q.action === 'photo') return [200, { photo: to.photo }];
   if (q.action === 'send') {
     if (to.queue.length >= 200) return [429, 'У получателя слишком много непрочитанных'];
-    to.queue.push({ id: ++seq, from: info(me), text: cut(q.text, me.premium > Date.now() ? 4000 : 2000) });
+    const message = { id: ++seq, from: info(me), text: cut(q.text, me.premium > Date.now() ? 4000 : 2000) };
+    if (q.media) {
+      const data = String(q.media), mid = crypto.randomUUID();
+      if (!/^data:(audio|video)\/(webm|mp4|ogg)[^,]*;base64,/.test(data) || data.length > 1400000) return [400, 'Запись слишком большая'];
+      const key = 'macans:img:m' + mid;
+      await save([[key, { users: [id, toId], data }]]);
+      if (durable) await redis(['EXPIRE', key, 2592000]);   // записи хранятся 30 дней
+      const circle = q.kind === 'circle';
+      Object.assign(message, { media: mid, kind: circle ? 'circle' : 'voice', text: circle ? '⭕ Видеосообщение' : '🎤 Голосовое сообщение' });
+    }
+    to.queue.push(message);
     me.typing = null;
-    return [200, { id: seq }];
+    return [200, { id: seq, media: message.media, kind: message.kind, text: message.text }];
   }
   if (q.action === 'gift') {
     const key = String(q.gift);
@@ -455,7 +481,9 @@ function serveWeb(req, res) {
   const name = url === '/' ? 'index.html' : path.basename(url);
   fs.readFile(path.join(__dirname, 'public', name), (err, data) => {
     if (err) return res.end('MESSENGER OK');
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Strict-Transport-Security': 'max-age=31536000', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });
 }
@@ -467,7 +495,7 @@ http.createServer((req, res) => {
   req.on('end', async () => {
     let out, body;
     try { body = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch (e) { out = [400, 'Ошибка запроса']; }
-    if (!out && size > 100000 && body.action !== 'story_post') out = [400, 'Слишком большой запрос'];
+    if (!out && size > 100000 && !(body.action === 'story_post' || (body.action === 'send' && body.media) || (body.action === 'profile' && size < 500000))) out = [400, 'Слишком большой запрос'];
     if (!out) {
       try { out = await inTurn(() => handle(body)); }
       catch (e) { console.error(e); out = [503, 'Хранилище временно недоступно, попробуйте позже']; }
