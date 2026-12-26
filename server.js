@@ -248,6 +248,23 @@ async function handle(q) {
       premiumUntil: w.premium || 0, look: w.look || {},
       role: OWNER && id === OWNER ? 'owner' : w.admin ? 'admin' : '' }];
   }
+  // ---------- звонки: сервер только передаёт приглашения между телефонами ----------
+  if (q.action === 'signal') {
+    const to = users.get(cut(q.to, 20).toLowerCase());
+    if (!to) return [404, 'Пользователь не в сети'];
+    const d = q.data || {};
+    if (!['offer', 'answer', 'end', 'busy'].includes(d.type)) return [400, 'Ошибка запроса'];
+    to.signals = [...(to.signals || []).filter(s => Date.now() - s.time < 45000).slice(-9),
+      { from: id, name: me.name, type: d.type, sdp: cut(d.sdp, 30000), video: d.video === true, cid: cut(d.cid, 40), time: Date.now() }];
+    return [200, {}];
+  }
+  if (q.action === 'signals') {
+    const list = (me.signals || []).filter(s => Date.now() - s.time < 45000);
+    me.signals = [];
+    const ice = [{ urls: 'stun:stun.l.google.com:19302' }];
+    if (process.env.TURN_URL) ice.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USER, credential: process.env.TURN_PASS });
+    return [200, { list, ice }];
+  }
   if (q.action === 'typing') { me.typing = { to: cut(q.to, 20).toLowerCase(), time: Date.now() }; return [200, {}]; }
   if (q.action === 'read' || q.action === 'react') {
     const peer = cut(q.to, 20).toLowerCase(), mid = Number(q.mid) || 0;
