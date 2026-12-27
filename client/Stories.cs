@@ -515,7 +515,7 @@ static class StoryArt {
     // кольцо вокруг аватарки: цветное у новых историй, серое у просмотренных
     public static void Ring(Graphics g, Chat who, Rectangle r, bool fresh) {
         if (fresh)
-            using (LinearGradientBrush b = new LinearGradientBrush(Rectangle.Inflate(r, 2, 2), Color.FromArgb(94, 224, 196), Color.FromArgb(132, 100, 210), 45f))
+            using (LinearGradientBrush b = new LinearGradientBrush(Rectangle.Inflate(r, 2, 2), Color.FromArgb(150, 172, 255), Color.FromArgb(132, 100, 210), 45f))
             using (Pen pen = new Pen(b, 3)) g.DrawEllipse(pen, r);
         else using (Pen pen = new Pen(Color.FromArgb(70, 82, 92), 2)) g.DrawEllipse(pen, r);
         Ui.Avatar(g, who, Rectangle.Inflate(r, -5, -5));

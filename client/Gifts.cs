@@ -164,7 +164,7 @@ class MacPanel : Panel {
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Invalidate(true); }
     protected override void OnPaintBackground(PaintEventArgs e) {
         Wall.Paint(e.Graphics, this, ClientRectangle);
-        using (Brush b = new SolidBrush(Color.FromArgb(60, 8, 11, 14))) e.Graphics.FillRectangle(b, ClientRectangle);
+        using (Brush b = new SolidBrush(Color.FromArgb(60, 6, 6, 11))) e.Graphics.FillRectangle(b, ClientRectangle);
     }
 
     void DrawHero(object s, PaintEventArgs e) {

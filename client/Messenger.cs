@@ -28,7 +28,7 @@ class Chat {
     public string Id, Name, User = "", Bio = ""; public bool Added; public long AddedAt; public Image Photo, Banner; public string PhotoHash = ""; public int Unread; public bool IsOnline; public long Seen;
     public bool Premium; public string Badge = ""; public int NameColor;
     public string Label { get { return Premium ? Title + " " + (Badge == "" ? "★" : Badge) : Title; } }
-    static readonly Brush[] Inks = { Ui.TextBrush, new SolidBrush(Color.FromArgb(94, 224, 196)), new SolidBrush(Color.FromArgb(110, 180, 255)),
+    static readonly Brush[] Inks = { Ui.TextBrush, new SolidBrush(Color.FromArgb(150, 172, 255)), new SolidBrush(Color.FromArgb(110, 180, 255)),
         new SolidBrush(Color.FromArgb(255, 135, 170)), new SolidBrush(Color.FromArgb(245, 196, 80)), new SolidBrush(Color.FromArgb(140, 220, 120)) };
     public Brush Ink { get { return Inks[Premium && NameColor > 0 && NameColor < 6 ? NameColor : 0]; } }
     public bool Pinned, Archived, Blocked; public long MutedUntil;
@@ -39,17 +39,17 @@ class Chat {
 }
 
 static class Ui {
-    public static readonly Color Accent = Color.FromArgb(15, 150, 126);
-    public static readonly Color Soft = Color.FromArgb(31, 39, 46);
-    public static readonly Color Back = Color.FromArgb(19, 24, 29);
-    public static readonly Color ChatBack = Color.FromArgb(13, 17, 21);
-    public static readonly Color Line = Color.FromArgb(8, 11, 14);
+    public static readonly Color Accent = Color.FromArgb(86, 116, 245);
+    public static readonly Color Soft = Color.FromArgb(32, 32, 45);
+    public static readonly Color Back = Color.FromArgb(20, 20, 29);
+    public static readonly Color ChatBack = Color.FromArgb(11, 11, 18);
+    public static readonly Color Line = Color.FromArgb(6, 6, 11);
     public static readonly Color Ink = Color.FromArgb(240, 244, 248);
     public static readonly Brush TextBrush = new SolidBrush(Ink);
-    public static readonly Color Muted = Color.FromArgb(139, 155, 167);
+    public static readonly Color Muted = Color.FromArgb(150, 152, 172);
     static readonly Color[] Palette = { Color.FromArgb(229, 112, 101), Color.FromArgb(240, 160, 72), Color.FromArgb(149, 117, 205), Color.FromArgb(95, 180, 110), Color.FromArgb(72, 172, 196), Color.FromArgb(82, 148, 220), Color.FromArgb(222, 108, 150) };
 
-    public static readonly Color Link = Color.FromArgb(94, 224, 196);
+    public static readonly Color Link = Color.FromArgb(150, 172, 255);
 
     public static Color ColorOf(string name) { return Palette[(name.GetHashCode() & 0x7fffffff) % Palette.Length]; }
 
@@ -161,7 +161,7 @@ static class Wall {
                 using (Brush shade = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(shade, all);
                 return wall;
             }
-            using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(15, 21, 26), Color.FromArgb(14, 30, 33), 60f)) g.FillRectangle(b, all);
+            using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(14, 14, 26), Color.FromArgb(34, 22, 58), 60f)) g.FillRectangle(b, all);
         }
         return wall;
     }
@@ -178,7 +178,7 @@ static class Wall {
 }
 
 class Glass : Pane {
-    public Color Tint = Color.FromArgb(235, 17, 22, 27);
+    public Color Tint = Color.FromArgb(235, 18, 18, 27);
     protected override void OnPaintBackground(PaintEventArgs e) {
         Wall.Paint(e.Graphics, this, ClientRectangle);
         using (Brush b = new SolidBrush(Tint)) e.Graphics.FillRectangle(b, ClientRectangle);
@@ -194,7 +194,7 @@ class GlassList : ListBox {
                 using (Graphics g = Graphics.FromHdc(m.WParam)) {
                     Rectangle rest = new Rectangle(0, end, Width, Height - end);
                     Wall.Paint(g, this, rest);
-                    using (Brush b = new SolidBrush(Color.FromArgb(235, 17, 22, 27))) g.FillRectangle(b, rest);
+                    using (Brush b = new SolidBrush(Color.FromArgb(235, 18, 18, 27))) g.FillRectangle(b, rest);
                 }
             m.Result = (IntPtr)1;
             return;
@@ -251,7 +251,7 @@ class ChatView : Panel {
                 if (paint) {
                     Rectangle pill = new Rectangle(ClientSize.Width / 2 - 55, y, 110, 24);
                     using (GraphicsPath p = Ui.Round(pill, 23))
-                    using (Brush b = new SolidBrush(Color.FromArgb(150, 36, 47, 61))) g.FillPath(b, p);
+                    using (Brush b = new SolidBrush(Color.FromArgb(150, 40, 38, 66))) g.FillPath(b, p);
                     using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                         g.DrawString(day == DateTime.Today ? "Сегодня" : day.ToString("d MMMM"), small, Ui.TextBrush, pill, mid);
                 }
@@ -269,7 +269,7 @@ class ChatView : Panel {
                 Rectangle bubble = new Rectangle(x, y, w, h);
                 if (m.Media != null) voices.Add(new KeyValuePair<Rectangle, string>(bubble, m.Media));
                 using (GraphicsPath p = Ui.Round(bubble, 22))
-                using (Brush b = new SolidBrush(m.Mine ? Color.FromArgb(22, 92, 84) : Color.FromArgb(31, 39, 46))) g.FillPath(b, p);
+                using (Brush b = m.Mine ? (Brush)new LinearGradientBrush(bubble, Color.FromArgb(74, 108, 240), Color.FromArgb(124, 82, 217), 35f) : new SolidBrush(Color.FromArgb(32, 32, 45))) g.FillPath(b, p);
                 if (headH > 0) using (Brush c = new SolidBrush(Ui.ColorOf(head))) g.DrawString(head, bold, c, x + 12, y + 8);
                 if (gift == null) g.DrawString(m.Text, Font, Ui.TextBrush, new RectangleF(x + 12, y + 9 + headH, t.Width + 2, t.Height + 2));
                 else {
@@ -342,7 +342,7 @@ class ProfilePanel : Panel {
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Invalidate(true); }
     protected override void OnPaintBackground(PaintEventArgs e) {
         Wall.Paint(e.Graphics, this, ClientRectangle);
-        using (Brush b = new SolidBrush(Color.FromArgb(60, 8, 11, 14))) e.Graphics.FillRectangle(b, ClientRectangle);
+        using (Brush b = new SolidBrush(Color.FromArgb(60, 6, 6, 11))) e.Graphics.FillRectangle(b, ClientRectangle);
     }
     void Center() { card.Location = new Point(Math.Max(0, (ClientSize.Width - card.Width) / 2), AutoScrollPosition.Y); }
 
@@ -443,7 +443,7 @@ class ProfilePanel : Panel {
 
 class DarkColors : ProfessionalColorTable {
     static readonly Color Hover = Color.FromArgb(38, 50, 58);
-    static readonly Color Gap = Color.FromArgb(31, 39, 46);
+    static readonly Color Gap = Color.FromArgb(32, 32, 45);
     public override Color ToolStripDropDownBackground { get { return Ui.Back; } }
     public override Color ImageMarginGradientBegin { get { return Ui.Back; } }
     public override Color ImageMarginGradientMiddle { get { return Ui.Back; } }
@@ -624,7 +624,7 @@ class Rail : Glass {
         Color color = active ? Ui.Link : Ui.Muted;
         if (active)
             using (GraphicsPath p = Ui.Round(r, 22))
-            using (Brush b = new SolidBrush(Color.FromArgb(32, 56, 58))) g.FillPath(b, p);
+            using (Brush b = new SolidBrush(Color.FromArgb(46, 44, 86))) g.FillPath(b, p);
         using (Image image = Icons.Draw(icon, color)) g.DrawImage(image, r.X + 17, r.Y + 9, 22, 22);
         Caption(g, text, r.Y + 35, color);
         if (count <= 0) return;
@@ -1351,11 +1351,11 @@ partial class Messenger : Form {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             Wall.Paint(g, list, r);
-            using (Brush bg = new SolidBrush(Color.FromArgb(235, 17, 22, 27))) g.FillRectangle(bg, r);
+            using (Brush bg = new SolidBrush(Color.FromArgb(235, 18, 18, 27))) g.FillRectangle(bg, r);
             Rectangle card = new Rectangle(r.X + 8, r.Y + 3, r.Width - 16, r.Height - 6);
             using (GraphicsPath p = Ui.Round(card, 26)) {
                 if (sel || e.Index == hover)
-                    using (Brush b = new SolidBrush(sel ? Color.FromArgb(32, 56, 58) : Ui.Soft)) g.FillPath(b, p);
+                    using (Brush b = new SolidBrush(sel ? Color.FromArgb(46, 44, 86) : Ui.Soft)) g.FillPath(b, p);
             }
             if (sel) using (Brush mark = new SolidBrush(Ui.Link)) g.FillRectangle(mark, card.X, card.Y + 20, 3, card.Height - 40);
             Ui.Avatar(g, c, new Rectangle(card.X + 10, card.Y + 11, 50, 50));
