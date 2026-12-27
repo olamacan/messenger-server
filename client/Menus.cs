@@ -148,13 +148,13 @@ class AdminPanel : Form {
             Ui.Flat(b, Ui.Soft, Ui.Ink);
             b.Click += delegate {
                 string to = user.Text.Trim().TrimStart('@');
-                if (to == "") { MessageBox.Show("Введите @username."); return; }
+                if (to == "") { Toast.Show("Введите @username."); return; }
                 Dictionary<string, object> d = new Dictionary<string, object>();
                 d["action"] = action; d["to"] = to;
                 if (owner) d["key"] = key.Text.Trim();
                 if (action == "givemac") {
                     int n;
-                    if (!int.TryParse(amount.Text, out n)) { MessageBox.Show("Введите число Mac."); return; }
+                    if (!int.TryParse(amount.Text, out n)) { Toast.Show("Введите число Mac."); return; }
                     d["amount"] = n;
                 } else if (action == "givepremium") d["plan"] = value;
                 else d["on"] = value;

@@ -79,7 +79,7 @@ static class GiftPicker {
                     }
                 };
                 card.Click += delegate {
-                    if (!enough) { MessageBox.Show("Не хватает Mac: нужно " + gift.Price + ", у вас " + balance + "."); return; }
+                    if (!enough) { Toast.Show("Не хватает Mac: нужно " + gift.Price + ", у вас " + balance + "."); return; }
                     if (MessageBox.Show("Подарить «" + gift.Name + "» за " + gift.Price + " Mac пользователю " + to + "?", "macans", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                     chosen = gift; box.DialogResult = DialogResult.OK;
                 };

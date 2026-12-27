@@ -22,7 +22,7 @@ static class AppIcon {
     }
 }
 
-class Msg { public long Id; public string Author, Text, Gift; public string Media; public bool Mine; public DateTime Time = DateTime.Now; }
+class Msg { public long Id; public string Author, Gift; string text; public string Text { get { return text; } set { text = value == null ? null : value.Replace("\U0001F3A4", "\u25BA"); } } public string Media; public bool Mine; public DateTime Time = DateTime.Now; }
 
 class Chat {
     public string Id, Name, User = "", Bio = ""; public bool Added; public long AddedAt; public Image Photo, Banner; public string PhotoHash = ""; public int Unread; public bool IsOnline; public long Seen;
@@ -96,6 +96,7 @@ static class Ui {
     }
 
     public static void Flat(Button b, Color back, Color fore) {
+        b.Resize += delegate { if (b.Width > 16 && b.Height > 16) using (var path = Round(new Rectangle(0, 0, b.Width, b.Height), 16)) b.Region = new Region(path); };
         b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0;
         b.BackColor = back; b.ForeColor = fore; b.Cursor = Cursors.Hand;
     }
@@ -711,6 +712,9 @@ partial class Messenger : Form {
         };
         Ui.Placeholder(search, "Найти друга по @username");
         top.Controls.Add(Ui.Pill(search));
+        Button groups = RoomButton("Группы +", 236, 10, 122);
+        groups.Click += delegate { OpenRooms(); };
+        top.Controls.Add(groups); groups.BringToFront();
         typing.Interval = 400;
         typing.Tick += delegate { typing.Stop(); Search(); };
         search.TextChanged += delegate { typing.Stop(); typing.Start(); Filter(); };
@@ -763,7 +767,7 @@ partial class Messenger : Form {
             using (OpenFileDialog o = new OpenFileDialog { Filter = "Картинки|*.jpg;*.jpeg;*.png;*.bmp;*.gif" }) {
                 if (o.ShowDialog() != DialogResult.OK) return;
                 try { byte[] data = MakeAvatar(o.FileName); profile.SetPhoto(data, ToImage(data)); }
-                catch (Exception) { MessageBox.Show("Не удалось открыть эту картинку."); }
+                catch (Exception) { Toast.Show("Не удалось открыть эту картинку."); }
             }
         };
         profile.Drop.Click += delegate { profile.SetPhoto(null, null); };
@@ -771,7 +775,7 @@ partial class Messenger : Form {
             using (OpenFileDialog o = new OpenFileDialog { Filter = "Картинки|*.jpg;*.jpeg;*.png;*.bmp;*.gif" }) {
                 if (o.ShowDialog() != DialogResult.OK) return;
                 try { byte[] data = MakeBanner(o.FileName); profile.SetBanner(data, ToImage(data)); }
-                catch (Exception) { MessageBox.Show("Не удалось открыть эту картинку."); }
+                catch (Exception) { Toast.Show("Не удалось открыть эту картинку."); }
             }
         };
         profile.DropBanner.Click += delegate { profile.SetBanner(null, null); };
@@ -1188,17 +1192,18 @@ partial class Messenger : Form {
         string text = box.Text.Trim();
         if (c == null || text == "") return;
         if (Command(text, box)) return;
-        if (c.Blocked) { MessageBox.Show("Сначала разблокируйте этого пользователя."); return; }
+        if (c.Blocked) { Toast.Show("Сначала разблокируйте этого пользователя."); return; }
+        long sentId = 0;
         Action done = delegate {
-            c.Messages.Add(new Msg { Text = text, Mine = true });
+            if (sentId == 0 || !c.Messages.Exists(delegate(Msg x) { return x.Id == sentId; })) c.Messages.Add(new Msg { Id = sentId, Text = text, Mine = true });
             if (!box.IsDisposed && box.Text.Trim() == text && (box != input || view.Chat == c)) box.Clear();
             button.Enabled = true; SaveHistory(); RefreshViews(c); Filter();
         };
         if (c == saved) { done(); return; }
         Dictionary<string, object> req = Req("send"); req["to"] = c.Id; req["text"] = text;
         button.Enabled = false;
-        Call(req, delegate { done(); }, delegate(int code, string error) {
-            button.Enabled = true; MessageBox.Show("Не отправлено: " + error);
+        Call(req, delegate(Dictionary<string, object> a) { sentId = Convert.ToInt64(a["id"]); done(); }, delegate(int code, string error) {
+            button.Enabled = true; Toast.Show("Не отправлено: " + error);
         });
     }
 
@@ -1209,43 +1214,43 @@ partial class Messenger : Form {
         string[] p = text.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
         string name = p[0].ToLowerInvariant();
         if (name == "/adminkey") {
-            if (p.Length != 2) { MessageBox.Show("Формат: /adminkey ключ"); return true; }
+            if (p.Length != 2) { Toast.Show("Формат: /adminkey ключ"); return true; }
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(AdminKeyPath));
                 File.WriteAllText(AdminKeyPath, p[1]);
-                box.Clear(); MessageBox.Show("Админ-ключ сохранён на этом компьютере.");
-            } catch (Exception ex) { MessageBox.Show("Ключ не сохранён: " + ex.Message); }
+                box.Clear(); Toast.Show("Админ-ключ сохранён на этом компьютере.");
+            } catch (Exception ex) { Toast.Show("Ключ не сохранён: " + ex.Message); }
             return true;
         }
         if (name == "/premium") {
-            if (p.Length != 3 || (p[2] != "month" && p[2] != "year")) { MessageBox.Show("Формат: /premium юзернейм month или year"); return true; }
-            if (!File.Exists(AdminKeyPath)) { MessageBox.Show("Сначала введите админ-ключ: /adminkey ключ"); return true; }
+            if (p.Length != 3 || (p[2] != "month" && p[2] != "year")) { Toast.Show("Формат: /premium юзернейм month или year"); return true; }
+            if (!File.Exists(AdminKeyPath)) { Toast.Show("Сначала введите админ-ключ: /adminkey ключ"); return true; }
             Dictionary<string, object> r = Req("givepremium");
             r["to"] = p[1].TrimStart('@'); r["plan"] = p[2]; r["key"] = File.ReadAllText(AdminKeyPath).Trim();
             box.Clear();
-            Call(r, delegate { MessageBox.Show("macans premium выдан."); if (mac.Visible) RefreshMac(); }, delegate(int code, string error) { MessageBox.Show("Не выдан: " + error); });
+            Call(r, delegate { Toast.Show("macans premium выдан."); if (mac.Visible) RefreshMac(); }, delegate(int code, string error) { Toast.Show("Не выдан: " + error); });
             return true;
         }
         if (name != "/givemac") return false;
         long amount;
         if (p.Length != 3 || !long.TryParse(p[2], out amount) || amount < 1 || amount > 1000000) {
-            MessageBox.Show("Формат: /givemac юзернейм количество\nНапример: /givemac ivan 100"); return true;
+            Toast.Show("Формат: /givemac юзернейм количество\nНапример: /givemac ivan 100"); return true;
         }
-        if (!File.Exists(AdminKeyPath)) { MessageBox.Show("Сначала введите админ-ключ: /adminkey ключ"); return true; }
+        if (!File.Exists(AdminKeyPath)) { Toast.Show("Сначала введите админ-ключ: /adminkey ключ"); return true; }
         Dictionary<string, object> req = Req("givemac");
         req["to"] = p[1].TrimStart('@'); req["amount"] = amount; req["key"] = File.ReadAllText(AdminKeyPath).Trim();
         box.Clear();
         Call(req, delegate(Dictionary<string, object> a) {
             if (mac.Visible) RefreshMac();
-            MessageBox.Show("Выдано " + amount + " Mac пользователю @" + Str(a, "to") + ".\nЕго баланс: " + Str(a, "total") + " Mac");
-        }, delegate(int code, string error) { MessageBox.Show("Mac не выданы: " + error); });
+            Toast.Show("Выдано " + amount + " Mac пользователю @" + Str(a, "to") + ".\nЕго баланс: " + Str(a, "total") + " Mac");
+        }, delegate(int code, string error) { Toast.Show("Mac не выданы: " + error); });
         return true;
     }
 
     void SendGift(Chat c, Button button) {
         if (c == null || c == saved) return;
-        if (c.Blocked) { MessageBox.Show("Сначала разблокируйте этого пользователя."); return; }
-        if (!registered) { MessageBox.Show("Нет связи с сервером, попробуйте чуть позже."); return; }
+        if (c.Blocked) { Toast.Show("Сначала разблокируйте этого пользователя."); return; }
+        if (!registered) { Toast.Show("Нет связи с сервером, попробуйте чуть позже."); return; }
         Gift gift = GiftPicker.Ask(button.FindForm(), c.Title, macBalance, Font);
         if (gift == null) return;
         Dictionary<string, object> req = Req("gift"); req["to"] = c.Id; req["gift"] = gift.Id;
@@ -1257,7 +1262,7 @@ partial class Messenger : Form {
             SaveHistory(); RefreshViews(c); Filter();
         }, delegate(int code, string error) {
             button.Enabled = true;
-            MessageBox.Show("Подарок не отправлен: " + error + (code == 0 ? "\nПроверьте баланс во вкладке Mac, прежде чем отправлять ещё раз." : ""));
+            Toast.Show("Подарок не отправлен: " + error + (code == 0 ? "\nПроверьте баланс во вкладке Mac, прежде чем отправлять ещё раз." : ""));
         });
     }
 
@@ -1412,7 +1417,7 @@ partial class Messenger : Form {
                         }
                     }
                     LoadWall(); Repaint();
-                } catch (Exception) { MessageBox.Show("Не удалось открыть эту картинку."); }
+                } catch (Exception) { Toast.Show("Не удалось открыть эту картинку."); }
             }
         };
         ToolStripMenuItem reset = NewItem("clear", "Стандартный фон", Ui.Ink);
@@ -1503,7 +1508,7 @@ partial class Messenger : Form {
         Call(req, delegate(Dictionary<string, object> a) {
             SetBalance(Convert.ToInt64(a["balance"]));
             if (profile.Visible && profile.Gifts.CanSell) LoadGifts(myUser, "Нажмите на подарок, чтобы продать.");
-        }, delegate(int code, string error) { MessageBox.Show("Не продано: " + error); });
+        }, delegate(int code, string error) { Toast.Show("Не продано: " + error); });
     }
 
     Chat Self() {
@@ -1546,6 +1551,7 @@ partial class Messenger : Form {
         s.Row("wall", "Фон чатов", "", ShowWallMenu);
         s.Row("user", "Был(а) в сети: недавно", "", delegate { SetRecent(true); });
         s.Row("user", "Был(а) в сети: точно", "", delegate { SetRecent(false); });
+        s.Row("chats", "Группы и каналы", "", OpenRooms);
         s.Row("chats", "Поддержка", "", OpenSupport);
         s.Row("mac", "Купить Mac", "", BuyMac);
         s.Row("user", "Выйти из аккаунта", "", Logout);
@@ -1553,7 +1559,7 @@ partial class Messenger : Form {
         s.Row("star", "macans premium", "", ShowPremium);
         s.Row("mac", "Мои Mac", macBalance < 0 ? "" : macBalance.ToString(), ShowMac);
         s.Row("gift", "Отправить подарок", "", delegate {
-            if (view.Chat == null || view.Chat == saved) MessageBox.Show("Сначала откройте чат с другом.");
+            if (view.Chat == null || view.Chat == saved) Toast.Show("Сначала откройте чат с другом.");
             else SendGift(view.Chat, giftButton);
         });
         s.Open(this, false);
@@ -1580,7 +1586,7 @@ partial class Messenger : Form {
         s.Note(PremiumActive ? "Активен до " + end.ToString("d MMMM yyyy") : "Больше возможностей в macans", 36);
         s.Row("star", "Год за Mac", "7000 Mac", delegate { BuyPremium("year", 7000); }, "Выгоднее помесячной оплаты");
         s.Row("star", "Месяц за Mac", "1000 Mac", delegate { BuyPremium("month", 1000); }, "30 дней");
-        s.Row("mac", "Оплата рублями", "", delegate { MessageBox.Show("Напишите администратору. Месяц 200 ₽, год 1500 ₽.", "macans premium"); }, "200 ₽ в месяц или 1500 ₽ в год");
+        s.Row("mac", "Оплата рублями", "", delegate { Toast.Show("Напишите администратору. Месяц 200 ₽, год 1500 ₽."); }, "200 ₽ в месяц или 1500 ₽ в год");
         s.Note("Ваши привилегии", 34);
         s.Row("star", "Значок у имени", myBadge == "" ? "★" : myBadge, delegate {
             SetLook(Badges[(Array.IndexOf(Badges, myBadge == "" ? "★" : myBadge) + 1) % Badges.Length], myColor, myHidden);
@@ -1594,15 +1600,15 @@ partial class Messenger : Form {
     void BuyPremium(string plan, int price) {
         if (!Ask("Купить premium за " + price + " Mac?")) return;
         Dictionary<string, object> req = Req("buypremium"); req["plan"] = plan;
-        Call(req, delegate { MessageBox.Show("macans premium подключён!"); Sync(); },
-            delegate(int code, string error) { MessageBox.Show(error); });
+        Call(req, delegate { Toast.Show("macans premium подключён!"); Sync(); },
+            delegate(int code, string error) { Toast.Show(error); });
     }
 
     void SetLook(string badge, int color, bool hidden) {
-        if (!PremiumActive) { MessageBox.Show("Сначала подключите macans premium."); return; }
+        if (!PremiumActive) { Toast.Show("Сначала подключите macans premium."); return; }
         Dictionary<string, object> req = Req("look"); req["badge"] = badge; req["color"] = color; req["hidden"] = hidden;
         Call(req, delegate { myBadge = badge; myColor = color; myHidden = hidden; ShowPremium(); },
-            delegate(int code, string error) { MessageBox.Show(error); });
+            delegate(int code, string error) { Toast.Show(error); });
     }
 
     string role = "";
@@ -1615,7 +1621,7 @@ partial class Messenger : Form {
             }
             Dictionary<string, object> req = Req((string)data["action"]);
             foreach (KeyValuePair<string, object> x in data) req[x.Key] = x.Value;
-            Call(req, delegate { MessageBox.Show("Готово."); }, delegate(int code, string error) { MessageBox.Show(error); });
+            Call(req, delegate { Toast.Show("Готово."); }, delegate(int code, string error) { Toast.Show(error); });
         })) panel.ShowDialog(this);
     }
 
@@ -1668,15 +1674,15 @@ partial class Messenger : Form {
         string name = profile.NameBox.Text.Trim(), user = profile.UserBox.Text.Trim().TrimStart('@');
         string about = profile.AboutBox.Text.Trim(), city = profile.CityBox.Text.Trim();
         if (name == "" || !Regex.IsMatch(user, "^[A-Za-z0-9_]{3,20}$")) {
-            MessageBox.Show("Введите имя и @username: 3–20 латинских букв, цифр или _"); return;
+            Toast.Show("Введите имя и @username: 3–20 латинских букв, цифр или _"); return;
         }
         string address = Normalize(profile.ServerBox.Text);
-        if (address == "") { MessageBox.Show("Неверный адрес сервера. Пример: https://my-chat.onrender.com"); return; }
+        if (address == "") { Toast.Show("Неверный адрес сервера. Пример: https://my-chat.onrender.com"); return; }
         server = address; registered = false;
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(ProfilePath));
             File.WriteAllText(ServerPath, address);
-        } catch (Exception ex) { MessageBox.Show("Адрес не сохранён: " + ex.Message); }
+        } catch (Exception ex) { Toast.Show("Адрес не сохранён: " + ex.Message); }
         byte[] photo = profile.Photo, banner = profile.Banner;
         profile.Save.Enabled = false; profile.Save.Text = "Подключение…";
         Action restore = delegate { profile.Save.Enabled = true; profile.Save.Text = "Сохранить"; };
@@ -1689,9 +1695,9 @@ partial class Messenger : Form {
                 File.WriteAllLines(ProfilePath, new string[] { name, user, about, city });
                 if (photo != null) File.WriteAllBytes(PhotoPath, photo); else File.Delete(PhotoPath);
                 if (banner != null) File.WriteAllBytes(BannerPath, banner); else File.Delete(BannerPath);
-            } catch (Exception ex) { MessageBox.Show("Профиль не сохранён: " + ex.Message); }
+            } catch (Exception ex) { Toast.Show("Профиль не сохранён: " + ex.Message); }
             Status(""); CloseProfile();
-        }, delegate(int code, string error) { restore(); MessageBox.Show(error); });
+        }, delegate(int code, string error) { restore(); Toast.Show(error); });
     }
 
     static DateTime LastTime(Chat c) {
@@ -1855,7 +1861,7 @@ partial class Messenger : Form {
         } catch (Exception ex) {
             // повреждённый файл не затираем
             canSave = false;
-            MessageBox.Show("Не удалось прочитать историю, в этот запуск она не будет сохраняться.\n" + HistoryPath + "\n" + ex.Message);
+            Toast.Show("Не удалось прочитать историю, в этот запуск она не будет сохраняться.\n" + HistoryPath + "\n" + ex.Message);
         }
     }
 

@@ -272,7 +272,11 @@ async function handle(q) {
     Object.assign(me, { user: cut(q.user, 20), name: cut(q.name, 30) || id, about: cut(q.about, 120), city: cut(q.city, 40),
       photo: cut(q.photo, 400000), hash: cut(q.hash, 40), premium, look, recent, seen: Date.now() });
     // профиль нужен на сервере, чтобы он вернулся при входе с другого компьютера
-    const profile = { name: me.name, about: me.about, city: me.city, photo: me.photo };
+    const prev = await load(profileKey(id));
+    const stale = prev && me.hash && (prev.old || []).includes(me.hash);
+    if (stale) Object.assign(me, { name: prev.name, about: prev.about, city: prev.city, photo: prev.photo, hash: prev.hash });
+    const profile = { name: me.name, about: me.about, city: me.city, photo: me.photo, hash: me.hash,
+      old: stale ? prev.old : [...(prev?.old || []), prev?.hash].filter(h => h && h !== me.hash).slice(-30) };
     if (JSON.stringify(await load(profileKey(id))) !== JSON.stringify(profile)) await save([[profileKey(id), profile]]);
     return [200, {}];
   }
@@ -296,6 +300,70 @@ async function handle(q) {
   if (q.action === 'media') {
     const m = await load('macans:img:m' + cut(q.mid, 40));
     return m && m.users.includes(id) ? [200, { data: m.data }] : [404, 'Запись удалена'];
+  }
+  if (q.action === 'room') {   // группы и каналы
+    const mineKey = u => 'macans:rooms:' + u, mine = (await load(mineKey(id))) || [];
+    const view = r => ({ photo: r.photo || '', rid: r.rid, type: r.type, name: r.name, about: r.about, username: r.username, owner: r.owner, count: r.members.length });
+    if (q.op === 'list') {
+      const rooms = [];
+      for (const rid of mine) { const r = await load('macans:room:' + rid); if (r && r.members.includes(id)) rooms.push({ ...view(r), last: r.msgs.at(-1)?.text || '' }); }
+      return [200, { rooms }];
+    }
+    const username = cut(q.username, 20).toLowerCase().replace('@', ''), name = cut(q.name, 40).trim();
+    if (q.op === 'create') {
+      if (!name || !/^[a-z0-9_]{3,20}$/.test(username)) return [400, 'Нужны название и ссылка: 3–20 латинских букв, цифр или _'];
+      if (await load('macans:roomname:' + username)) return [409, 'Эта ссылка занята'];
+      if (mine.length >= 50) return [429, 'Слишком много групп'];
+      const r = { rid: crypto.randomUUID(), type: q.type === 'channel' ? 'channel' : 'group', name, about: cut(q.about, 200), username, owner: id, members: [id], banned: [], msgs: [] };
+      await save([['macans:room:' + r.rid, r], ['macans:roomname:' + username, r.rid], [mineKey(id), [...mine, r.rid]]]);
+      return [200, { rid: r.rid }];
+    }
+    const rid = q.op === 'join' ? await load('macans:roomname:' + username) : cut(q.rid, 40);
+    const r = /^[0-9a-f-]{36}$/.test(rid) && await load('macans:room:' + rid);
+    if (!r) return [404, 'Не найдено'];
+    const put = x => save([['macans:room:' + rid, x]]);
+    if (q.op === 'join') {
+      if (r.banned.includes(id)) return [403, 'Вы в чёрном списке'];
+      if (!r.members.includes(id)) {
+        if (r.members.length >= 200) return [429, 'Нет свободных мест'];
+        await put({ ...r, members: [...r.members, id] });
+        await save([[mineKey(id), [...mine.filter(x => x !== rid), rid]]]);
+      }
+      return [200, { rid }];
+    }
+    if (!r.members.includes(id)) return [403, 'Вы не участник'];
+    const owner = r.owner === id;
+    if (q.op === 'send') {
+      if (r.type === 'channel' && !owner) return [403, 'Писать может только владелец канала'];
+      const text = cut(q.text, 2000).trim();
+      if (!text) return [400, 'Пустое сообщение'];
+      r.msgs = [...r.msgs, { id: ++seq, from: id, name: me.name, text, time: Date.now() }].slice(-200);
+      await put(r);
+      for (const u of r.members) if (u !== id) push(u, r.name, r.type === 'channel' ? text : me.name + ': ' + text);
+    } else if (q.op === 'react') {
+      const m = r.msgs.find(x => x.id === Number(q.mid)), emoji = cut(q.emoji, 4);
+      if (!m || !['👍', '❤️', '😂', '🔥', '😢'].includes(emoji)) return [400, 'Ошибка запроса'];
+      m.r = m.r || {};
+      if (m.r[id] === emoji) delete m.r[id]; else m.r[id] = emoji;
+      await put(r);
+    } else if (q.op === 'photo') {
+      if (!owner) return [403, 'Только для владельца'];
+      const photo = String(q.photo || '');
+      if (photo.length > 90000 || !/^[A-Za-z0-9+/=]*$/.test(photo)) return [400, 'Фото слишком большое'];
+      r.photo = photo;
+      await put(r);
+    } else if (q.op === 'leave') {
+      if (owner) return [400, 'Владелец может только удалить'];
+      await put({ ...r, members: r.members.filter(u => u !== id) });
+      return [200, {}];
+    } else if (['edit', 'ban', 'delete'].includes(q.op)) {
+      if (!owner) return [403, 'Только для владельца'];
+      if (q.op === 'edit' && name) Object.assign(r, { name, about: cut(q.about, 200) });
+      if (q.op === 'ban' && username !== id) { r.banned = [...r.banned, username].slice(-200); r.members = r.members.filter(u => u !== username); }
+      if (q.op === 'delete') { r.members = []; r.msgs = []; await save([['macans:roomname:' + r.username, null]]); }
+      await put(r);
+    }
+    return [200, { room: { ...view(r), msgs: r.msgs, members: owner ? r.members : undefined } }];
   }
   if (q.action === 'history') {
     if (q.visible === true) me.phoneSeen = Date.now();
@@ -522,7 +590,7 @@ async function handle(q) {
     const message = { id: ++seq, from: info(me), text: cut(q.text, me.premium > Date.now() ? 4000 : 2000) };
     if (q.media) {
       const data = String(q.media), mid = crypto.randomUUID();
-      if (!/^data:(audio|video)\/(webm|mp4|ogg|wav)[^,]*;base64,/.test(data) || data.length > 1400000) return [400, 'Запись слишком большая'];
+      if (!/^data:(audio|video)\/(webm|mp4|ogg|wav)[^,]*;base64,/.test(data) || data.length > 5000000) return [400, 'Запись слишком большая'];
       const key = 'macans:img:m' + mid;
       await save([[key, { users: [id, toId], data }]]);
       if (durable) await redis(['EXPIRE', key, 2592000]);   // записи хранятся 30 дней
@@ -567,7 +635,7 @@ function serveWeb(req, res) {
   fs.readFile(path.join(__dirname, 'public', name), (err, data) => {
     if (err) return res.end('MESSENGER OK');
     res.writeHead(200, { 'Strict-Transport-Security': 'max-age=31536000', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'",
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'",
       ...(name.endsWith('.exe') ? { 'Content-Disposition': 'attachment; filename="macans.exe"' } : {}),
       'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);

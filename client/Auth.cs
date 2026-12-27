@@ -269,16 +269,16 @@ partial class Messenger {
                 profile.Password.Enabled = true;
                 File.WriteAllText(AuthPath, "1");
                 profile.Password.Text = "Сменить пароль";
-                MessageBox.Show("Пароль сохранён. Теперь можно входить по @" + myUser + " и паролю.", "macans");
+                Toast.Show("Пароль сохранён. Теперь можно входить по @" + myUser + " и паролю.");
             }, delegate(int code, string error) {
                 profile.Password.Enabled = true;
-                MessageBox.Show(code == 401 ? "Нет связи с сервером, попробуйте чуть позже." : error, "macans");
+                Toast.Show(code == 401 ? "Нет связи с сервером, попробуйте чуть позже." : error);
             });
         }
     }
 
     void Logout() {
-        if (!File.Exists(AuthPath)) { MessageBox.Show("Сначала создайте пароль в профиле, иначе вы не сможете войти обратно.", "macans"); return; }
+        if (!File.Exists(AuthPath)) { Toast.Show("Сначала создайте пароль в профиле, иначе вы не сможете войти обратно."); return; }
         if (!Confirm("Выйти из аккаунта @" + myUser + "? Чтобы войти снова, нужен пароль.")) return;
         timer.Stop();
         SaveHistory(); canSave = false;

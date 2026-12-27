@@ -11,7 +11,7 @@ partial class Messenger {
     static string S(object map, string key) { return Convert.ToString(((Dictionary<string, object>)map)[key]); }
 
     void ShowStories() {
-        if (!registered) { MessageBox.Show("Нет связи с сервером, попробуйте чуть позже."); return; }
+        if (!registered) { Toast.Show("Нет связи с сервером, попробуйте чуть позже."); return; }
         if (loadingStories) return;
         loadingStories = true;
         Call(Req("stories"), delegate(Dictionary<string, object> a) {
@@ -36,7 +36,7 @@ partial class Messenger {
             }
             if (create) NewStory();
             else if (start >= 0) Watch(order, start);
-        }, delegate(int code, string error) { loadingStories = false; MessageBox.Show(error); });
+        }, delegate(int code, string error) { loadingStories = false; Toast.Show(error); });
     }
 
     bool loadingStories;
@@ -92,10 +92,10 @@ partial class Messenger {
         byte[] clip = null; Bitmap frame = null;
         try {
             if (video) {
-                if (new FileInfo(file).Length > 4000000) { MessageBox.Show("Видео должно быть не больше 4 МБ (это несколько секунд)."); return; }
+                if (new FileInfo(file).Length > 4000000) { Toast.Show("Видео должно быть не больше 4 МБ (это несколько секунд)."); return; }
                 clip = File.ReadAllBytes(file);
             } else frame = Frame(file == "" ? null : ToImage(File.ReadAllBytes(file)));
-        } catch (Exception) { MessageBox.Show("Не удалось открыть файл."); return; }
+        } catch (Exception) { Toast.Show("Не удалось открыть файл."); return; }
 
         using (Form box = new Form { Text = "Новая история", Font = Font, BackColor = Ui.Back, ForeColor = Ui.Ink, ClientSize = new Size(392, 676), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen }) {
             Control preview;
@@ -145,7 +145,7 @@ partial class Messenger {
             if (answer != DialogResult.OK) return;
             string text = caption.Text.Trim();
             if (file == "") {
-                if (text == "") { MessageBox.Show("Напишите текст истории."); return; }
+                if (text == "") { Toast.Show("Напишите текст истории."); return; }
                 using (Graphics g = Graphics.FromImage(frame))
                 using (Font f = new Font("Segoe UI Semibold", 20f))
                 using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
@@ -155,7 +155,7 @@ partial class Messenger {
             Dictionary<string, object> req = Req("story_post");
             req["photo"] = Convert.ToBase64String(video ? clip : Jpeg(frame));
             req["video"] = video; req["text"] = text; req["hours"] = hours;
-            Call(req, delegate { MessageBox.Show("История опубликована."); }, delegate(int code, string error) { MessageBox.Show(error); });
+            Call(req, delegate { Toast.Show("История опубликована."); }, delegate(int code, string error) { Toast.Show(error); });
         }
     }
 
@@ -353,7 +353,7 @@ partial class Messenger {
                 Load_();
             }, delegate(int code, string error) {
                 if (IsDisposed) return;
-                busy = false; MessageBox.Show(this, error);
+                busy = false; Toast.Show(error);
             });
         }
 
