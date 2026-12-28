@@ -12,11 +12,15 @@ class Gift {
     Gift(string id, string name, int price) { Id = id; Name = name; Price = price; }
 
     public static readonly Gift[] All = {
+        new Gift("clover", "Клевер", 100), new Gift("candy", "Леденец", 120), new Gift("donut", "Пончик", 150), new Gift("balloon", "Шарик", 180), new Gift("cookie", "Печенье", 220), new Gift("icecream", "Мороженое", 350), new Gift("fox", "Лисёнок", 450), new Gift("frog", "Лягушонок", 600), new Gift("cactus", "Кактус", 750), new Gift("pumpkin", "Тыква", 900), new Gift("guitar", "Гитара", 1100), new Gift("gamepad", "Геймпад", 1300), new Gift("backpack", "Рюкзак", 1800), new Gift("ghost", "Призрак", 2000), new Gift("octopus", "Осьминог", 2800), new Gift("robot", "Робот", 3200), new Gift("alien", "Пришелец", 3800), new Gift("crystal", "Магический шар", 4500), new Gift("mask", "Маска", 5500), new Gift("lion", "Лев", 7000), new Gift("car", "Гиперкар", 9000), new Gift("saturn", "Планета", 11000), new Gift("phoenix", "Феникс", 13000), new Gift("skull", "Череп", 15000),
         new Gift("cat", "Котик", 200), new Gift("moon", "Луна", 800), new Gift("panda", "Панда", 1200), new Gift("unicorn", "Единорог", 5000), new Gift("crown", "Корона", 8000), new Gift("dragon", "Дракон", 10000),
         new Gift("heart", "Сердечко", 200), new Gift("rocket", "Ракетка", 2500),
         new Gift("bear", "Мишка", 300), new Gift("beer", "Бутылка пива", 250),
         new Gift("box", "Коробка", 400), new Gift("rose", "Роза", 500), new Gift("cake", "Торт", 700), new Gift("bouquet", "Букет", 1000), new Gift("champagne", "Шампанское", 1500), new Gift("trophy", "Кубок", 4000), new Gift("ring", "Кольцо", 6000), new Gift("diamond", "Алмаз", 10000)
     };
+
+    // в магазине от обычных к легендарным
+    static Gift() { Array.Sort(All, (a, b) => a.Price.CompareTo(b.Price)); }
 
     public static Gift Find(string id) {
         foreach (Gift g in All) if (g.Id == id) return g;
@@ -26,25 +30,38 @@ class Gift {
     // 3D-модель отрендерена в 24 кадра по кругу, все кадры лежат в одной картинке
     const int Side = 192, Frames = 24;
     Bitmap strip;
+    static readonly Bitmap[] backs = new Bitmap[3];
 
-    public void Draw(Graphics g, Rectangle r, int frame) {
-        if (Price >= 1000) {   // фон редких подарков
-            Rectangle area = r;
-            Color glow = Price >= 4000 ? Color.FromArgb(225, 185, 70) : Color.FromArgb(140, 90, 220);
-            using (var path = new System.Drawing.Drawing2D.GraphicsPath()) {
-                path.AddEllipse(area);
-                using (var shine = new System.Drawing.Drawing2D.PathGradientBrush(path)) {
-                    shine.CenterColor = Color.FromArgb(230, glow); shine.SurroundColors = new Color[] { Color.FromArgb(0, glow) };
-                    g.FillPath(shine, path);
-                }
-            }
-            using (var star = new SolidBrush(Color.FromArgb(150, 255, 255, 255)))
-                for (int k = 0; k < 8; k++)
-                    g.FillEllipse(star, area.X + area.Width / 2 + (int)(Math.Cos(k * Math.PI / 4) * area.Width * 0.42), area.Y + area.Height / 2 + (int)(Math.Sin(k * Math.PI / 4) * area.Height * 0.42), 4, 4);
+    // картинка из самого exe, а если её туда не вшили, то из файла рядом с программой
+    static Bitmap Load(string name) {
+        Stream data = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+        if (data == null) {
+            string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
+            if (!File.Exists(file)) return null;
+            data = File.OpenRead(file);
         }
-        if (strip == null)
-            using (Stream data = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("gift_" + Id + ".png"))
-            using (Image image = Image.FromStream(data)) strip = new Bitmap(image);
+        using (data)
+        using (Image image = Image.FromStream(data)) return new Bitmap(image);
+    }
+
+    public void Draw(Graphics g, Rectangle r, int frame, long no = 0) {
+        int tier = Price >= 5000 ? 2 : Price >= 1000 ? 1 : 0;
+        if (backs[tier] == null) backs[tier] = Load("bg" + tier + ".png");
+        GraphicsState saved = g.Save();
+        using (GraphicsPath path = Ui.Round(r, r.Width / 5)) g.SetClip(path, CombineMode.Intersect);
+        if (backs[tier] != null) g.DrawImage(backs[tier], r);
+        else using (Brush plain = new SolidBrush(tier == 2 ? Color.FromArgb(70, 20, 24) : tier == 1 ? Color.FromArgb(62, 140, 170) : Color.FromArgb(160, 157, 152))) g.FillRectangle(plain, r);
+        long supply = (long)Math.Round(2000000.0 / Price) * 10;
+        string label = no > 0 ? "#" + no : "1 из " + (supply >= 1000 ? (supply / 1000.0).ToString("0.#") + "K" : supply.ToString());
+        g.TranslateTransform(r.Right - r.Width * 0.19f, r.Y + r.Height * 0.19f);
+        g.RotateTransform(45);
+        using (Brush shade = new SolidBrush(Color.FromArgb(110, 0, 0, 0))) g.FillRectangle(shade, -r.Width / 2, -8, r.Width, 16);
+        using (Font small = new Font("Segoe UI Semibold", 7f))
+        using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            g.DrawString(label, small, Brushes.White, new RectangleF(-r.Width / 2, -8, r.Width, 16), mid);
+        g.Restore(saved);
+        if (strip == null) strip = Load("gift_" + Id + ".png");
+        if (strip == null) return;
         InterpolationMode old = g.InterpolationMode;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.DrawImage(strip, r, new Rectangle((frame % Frames) * Side, 0, Side, Side), GraphicsUnit.Pixel);
@@ -52,47 +69,89 @@ class Gift {
     }
 }
 
-// окно выбора подарка, подарки в нём вращаются
-static class GiftPicker {
-    public static Gift Ask(IWin32Window owner, string to, long balance, Font font) {
-        Gift chosen = null;
-        int frame = 0;
-        using (Form box = new Form { Text = "Подарок для " + to, Font = font, BackColor = Ui.Back, ForeColor = Ui.Ink, ClientSize = new Size(1004, 584), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent })
-        using (System.Windows.Forms.Timer spin = new System.Windows.Forms.Timer { Interval = 70 }) {
-            box.Controls.Add(new Label { Text = balance < 0 ? "Баланс загружается…" : "Ваш баланс: " + balance + " Mac", Bounds = new Rectangle(16, 16, 400, 24) });
-            List<Pane> cards = new List<Pane>();
+// панель подарков прямо в чате: один холст с двойной буферизацией, поэтому при прокрутке ничего не режется
+class GiftPanel : Pane {
+    const int CardW = 152, CardH = 150, Step = 8, Head = 40;
+    readonly System.Windows.Forms.Timer spin = new System.Windows.Forms.Timer { Interval = 70 };
+    int frame, scroll, over = -1, armed = -1;
+    long balance;
+    public event Action<Gift> Picked;
+
+    public GiftPanel() {
+        Dock = DockStyle.Bottom; Height = 390; Visible = false; BackColor = Ui.Back; TabStop = true;
+        SetStyle(ControlStyles.Selectable, true);
+        spin.Tick += delegate { frame++; Invalidate(); };
+    }
+    public void Open(long value) {
+        balance = value; scroll = 0; over = armed = -1;
+        Visible = true; spin.Start(); Focus(); Invalidate();
+    }
+    public void CloseIt() { spin.Stop(); Visible = false; }
+
+    int Columns { get { return Math.Max(1, (Width - 16) / (CardW + Step)); } }
+    int Full { get { return (Gift.All.Length + Columns - 1) / Columns * (CardH + Step) + Step; } }
+    int Max { get { return Math.Max(0, Full - (Height - Head)); } }
+    Rectangle Card(int i) {
+        int left = (Width - Columns * (CardW + Step) + Step) / 2;
+        return new Rectangle(left + i % Columns * (CardW + Step), Head + i / Columns * (CardH + Step) - scroll, CardW, CardH);
+    }
+    int Hit(Point p) {
+        if (p.Y < Head) return -1;
+        for (int i = 0; i < Gift.All.Length; i++) if (Card(i).Contains(p)) return i;
+        return -1;
+    }
+    void ScrollTo(int value) { scroll = Math.Max(0, Math.Min(Max, value)); Invalidate(); }
+
+    protected override bool IsInputKey(Keys key) { return key == Keys.Escape || base.IsInputKey(key); }
+    protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Escape) CloseIt(); }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); scroll = Math.Min(scroll, Max); }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Focus(); }
+    protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); ScrollTo(scroll - e.Delta / 2); }
+    void Drag(MouseEventArgs e) { ScrollTo((int)((double)(e.Y - Head) / Math.Max(1, Height - Head) * Full) - (Height - Head) / 2); }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        base.OnMouseMove(e);
+        if (e.Button == MouseButtons.Left && e.X > Width - 16) { Drag(e); return; }
+        over = Hit(e.Location); Cursor = over >= 0 ? Cursors.Hand : Cursors.Default;
+    }
+    protected override void OnMouseDown(MouseEventArgs e) {
+        base.OnMouseDown(e); Focus();
+        if (e.Button != MouseButtons.Left) return;
+        if (e.Y < Head && e.X > Width - 48) { CloseIt(); return; }
+        if (e.X > Width - 16) { Drag(e); return; }
+        int i = Hit(e.Location);
+        if (i < 0) return;
+        Gift gift = Gift.All[i];
+        if (balance >= 0 && balance < gift.Price) { Toast.Show("Не хватает Mac: нужно " + gift.Price + ", у вас " + balance + "."); return; }
+        if (armed != i) { armed = i; Invalidate(); return; }   // второй щелчок подтверждает покупку
+        CloseIt();
+        if (Picked != null) Picked(gift);
+    }
+
+    protected override void OnPaint(PaintEventArgs e) {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center })
+        using (Brush muted = new SolidBrush(Ui.Muted))
+        using (Brush link = new SolidBrush(Ui.Link)) {
+            g.SetClip(new Rectangle(0, Head, Width, Height - Head));
             for (int i = 0; i < Gift.All.Length; i++) {
+                Rectangle c = Card(i);
+                if (c.Bottom < Head || c.Top > Height) continue;
                 Gift gift = Gift.All[i];
-                Pane card = new Pane { Bounds = new Rectangle(16 + i % 6 * 164, 50 + i / 6 * 158, 152, 150), Cursor = Cursors.Hand };
-                bool enough = balance < 0 || balance >= gift.Price;
-                card.Paint += delegate(object o, PaintEventArgs e) {
-                    Graphics g = e.Graphics;
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    bool over = card.ClientRectangle.Contains(card.PointToClient(Cursor.Position));
-                    using (GraphicsPath p = Ui.Round(new Rectangle(0, 0, 151, 149), 28))
-                    using (Brush b = new SolidBrush(over ? Color.FromArgb(40, 58, 64) : Ui.Soft)) g.FillPath(b, p);
-                    gift.Draw(g, new Rectangle(28, 2, 96, 96), frame);
-                    using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center })
-                    using (Brush price = new SolidBrush(enough ? Ui.Link : Ui.Muted)) {
-                        g.DrawString(gift.Name, card.Font, Ui.TextBrush, new RectangleF(0, 100, 152, 24), mid);
-                        g.DrawString(gift.Price + " Mac", card.Font, price, new RectangleF(0, 124, 152, 22), mid);
-                    }
-                };
-                card.Click += delegate {
-                    if (!enough) { Toast.Show("Не хватает Mac: нужно " + gift.Price + ", у вас " + balance + "."); return; }
-                    if (MessageBox.Show("Подарить «" + gift.Name + "» за " + gift.Price + " Mac пользователю " + to + "?", "macans", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                    chosen = gift; box.DialogResult = DialogResult.OK;
-                };
-                cards.Add(card); box.Controls.Add(card);
+                using (GraphicsPath p = Ui.Round(c, 28))
+                using (Brush b = new SolidBrush(i == over ? Color.FromArgb(55, 49, 120) : Ui.Soft)) g.FillPath(b, p);
+                gift.Draw(g, new Rectangle(c.X + 28, c.Y + 4, 96, 96), frame);
+                g.DrawString(gift.Name, Font, Ui.TextBrush, new RectangleF(c.X, c.Y + 102, CardW, 22), mid);
+                g.DrawString(i == armed ? "Нажмите ещё раз" : gift.Price + " Mac", Font, balance < 0 || balance >= gift.Price ? link : muted, new RectangleF(c.X, c.Y + 125, CardW, 22), mid);
             }
-            Button cancel = new Button { Text = "Отмена", Bounds = new Rectangle(540, 536, 120, 34), DialogResult = DialogResult.Cancel };
-            Ui.Flat(cancel, Ui.Soft, Ui.Ink);
-            box.Controls.Add(cancel); box.CancelButton = cancel;
-            spin.Tick += delegate { frame++; foreach (Pane c in cards) c.Invalidate(); };
-            spin.Start();
-            box.ShowDialog(owner);
+            g.ResetClip();
+            g.DrawString(balance < 0 ? "Подарки · баланс загружается…" : "Подарки · ваш баланс: " + balance + " Mac", Font, Ui.TextBrush, 14, 10);
+            g.DrawString("✕", Font, muted, Width - 34, 10);
+            if (Max > 0) {
+                int track = Height - Head, thumb = Math.Max(30, track * track / Full);
+                g.FillRectangle(muted, Width - 8, Head + (track - thumb) * scroll / Max, 4, thumb);
+            }
         }
-        return chosen;
     }
 }
 
@@ -164,7 +223,7 @@ class MacPanel : Panel {
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Invalidate(true); }
     protected override void OnPaintBackground(PaintEventArgs e) {
         Wall.Paint(e.Graphics, this, ClientRectangle);
-        using (Brush b = new SolidBrush(Color.FromArgb(60, 6, 6, 11))) e.Graphics.FillRectangle(b, ClientRectangle);
+        using (Brush b = new SolidBrush(Color.FromArgb(60, 13, 11, 32))) e.Graphics.FillRectangle(b, ClientRectangle);
     }
 
     void DrawHero(object s, PaintEventArgs e) {
@@ -172,7 +231,7 @@ class MacPanel : Panel {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Rectangle all = new Rectangle(0, 0, 359, 129);
         using (GraphicsPath p = Ui.Round(all, 32))
-        using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(18, 140, 120), Color.FromArgb(20, 100, 120), 25f)) g.FillPath(b, p);
+        using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(240, 104, 70), Color.FromArgb(110, 80, 200), 25f)) g.FillPath(b, p);
         using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center })
         using (Font big = new Font("Segoe UI Semibold", 30f))
         using (Font small = new Font("Segoe UI", 8.5f)) {
@@ -209,7 +268,7 @@ class MacPanel : Panel {
     }
 }
 
-class ReceivedGift { public Gift Gift; public Chat From; public long Time, Sell; }
+class ReceivedGift { public Gift Gift; public Chat From; public long Time, Sell, No; }
 
 // сетка полученных подарков в профиле: три в ряд, в углу аватарка отправителя
 class GiftGrid : Pane {
@@ -228,6 +287,7 @@ class GiftGrid : Pane {
 
     public void Wait(string text) { items.Clear(); note = text; Fit(); }
     public void Set(List<ReceivedGift> received, string caption) {
+        received.Sort((a, b) => b.Gift.Price.CompareTo(a.Gift.Price));   // свои подарки: сначала самые редкие
         items = received; footer = caption; note = received.Count == 0 ? "Подарков пока нет" : ""; Fit();
     }
 
@@ -249,7 +309,7 @@ class GiftGrid : Pane {
                 Rectangle cell = new Rectangle(i % 3 * 122, 34 + i / 3 * 122, 116, 116);
                 using (GraphicsPath p = Ui.Round(cell, 24))
                 using (Brush b = new SolidBrush(Color.FromArgb(215, Ui.Soft))) g.FillPath(b, p);
-                items[i].Gift.Draw(g, new Rectangle(cell.X + 10, cell.Y + 12, 96, 96), 0);
+                items[i].Gift.Draw(g, cell, 0, items[i].No);
                 Ui.Avatar(g, items[i].From, new Rectangle(cell.X + 6, cell.Y + 6, 24, 24));
             }
             g.DrawString(footer, Font, gray, new RectangleF(0, Height - 40, 360, 40), mid);

@@ -40,6 +40,7 @@ class AuthForm : Form {
         Ui.Flat(qr, Ui.Soft, Ui.Ink);
         qr.Click += delegate {
             using (QrForm form = new QrForm()) {
+                Fx.FadeIn(form);
                 if (form.ShowDialog(this) != DialogResult.OK) return;
                 try {
                     var a = form.Account;
@@ -261,6 +262,7 @@ partial class Messenger {
     void SetPassword() {
         bool has = File.Exists(AuthPath);
         using (PasswordForm form = new PasswordForm(has)) {
+            Fx.FadeIn(form);
             if (form.ShowDialog(this) != DialogResult.OK) return;
             Dictionary<string, object> req = Req("password");
             req["old"] = form.Old; req["password"] = form.New;

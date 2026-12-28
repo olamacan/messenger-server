@@ -22,13 +22,15 @@ static class AppIcon {
     }
 }
 
-class Msg { public long Id; public string Author, Gift; string text; public string Text { get { return text; } set { text = value == null ? null : value.Replace("\U0001F3A4", "\u25BA"); } } public string Media; public bool Mine; public DateTime Time = DateTime.Now; }
+class Msg { public long Id; public string Author, Gift; string text; public string Text { get { return text; } set { text = value == null ? null : value.Replace("\U0001F3A4", "\u25BA"); } } public string Media; public bool Mine; public DateTime Time = DateTime.Now; }   // Author в группах — имя отправителя
 
 class Chat {
     public string Id, Name, User = "", Bio = ""; public bool Added; public long AddedAt; public Image Photo, Banner; public string PhotoHash = ""; public int Unread; public bool IsOnline; public long Seen;
     public bool Premium; public string Badge = ""; public int NameColor;
+    public string ReplyTo;
+    public string Rid, Kind, RoomKey, LastText; public bool Owner; public int Members; public long LastId;   // группа или канал, если Rid не пуст
     public string Label { get { return Premium ? Title + " " + (Badge == "" ? "★" : Badge) : Title; } }
-    static readonly Brush[] Inks = { Ui.TextBrush, new SolidBrush(Color.FromArgb(150, 172, 255)), new SolidBrush(Color.FromArgb(110, 180, 255)),
+    static readonly Brush[] Inks = { Ui.TextBrush, new SolidBrush(Color.FromArgb(255, 170, 130)), new SolidBrush(Color.FromArgb(110, 180, 255)),
         new SolidBrush(Color.FromArgb(255, 135, 170)), new SolidBrush(Color.FromArgb(245, 196, 80)), new SolidBrush(Color.FromArgb(140, 220, 120)) };
     public Brush Ink { get { return Inks[Premium && NameColor > 0 && NameColor < 6 ? NameColor : 0]; } }
     public bool Pinned, Archived, Blocked; public long MutedUntil;
@@ -39,17 +41,17 @@ class Chat {
 }
 
 static class Ui {
-    public static readonly Color Accent = Color.FromArgb(86, 116, 245);
-    public static readonly Color Soft = Color.FromArgb(32, 32, 45);
-    public static readonly Color Back = Color.FromArgb(20, 20, 29);
-    public static readonly Color ChatBack = Color.FromArgb(11, 11, 18);
-    public static readonly Color Line = Color.FromArgb(6, 6, 11);
+    public static readonly Color Accent = Color.FromArgb(236, 100, 72);
+    public static readonly Color Soft = Color.FromArgb(37, 33, 84);
+    public static readonly Color Back = Color.FromArgb(27, 24, 64);
+    public static readonly Color ChatBack = Color.FromArgb(19, 16, 44);
+    public static readonly Color Line = Color.FromArgb(13, 11, 32);
     public static readonly Color Ink = Color.FromArgb(240, 244, 248);
     public static readonly Brush TextBrush = new SolidBrush(Ink);
-    public static readonly Color Muted = Color.FromArgb(150, 152, 172);
+    public static readonly Color Muted = Color.FromArgb(167, 163, 209);
     static readonly Color[] Palette = { Color.FromArgb(229, 112, 101), Color.FromArgb(240, 160, 72), Color.FromArgb(149, 117, 205), Color.FromArgb(95, 180, 110), Color.FromArgb(72, 172, 196), Color.FromArgb(82, 148, 220), Color.FromArgb(222, 108, 150) };
 
-    public static readonly Color Link = Color.FromArgb(150, 172, 255);
+    public static readonly Color Link = Color.FromArgb(255, 170, 130);
 
     public static Color ColorOf(string name) { return Palette[(name.GetHashCode() & 0x7fffffff) % Palette.Length]; }
 
@@ -76,8 +78,12 @@ static class Ui {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         if (c.Photo != null) {
             using (Bitmap scaled = new Bitmap(c.Photo, r.Size))
-            using (TextureBrush t = new TextureBrush(scaled)) { t.TranslateTransform(r.X, r.Y); g.FillEllipse(t, r); }
-        } else using (Brush fill = new SolidBrush(ColorOf(c.Name))) g.FillEllipse(fill, r);
+            using (TextureBrush t = new TextureBrush(scaled)) { t.TranslateTransform(r.X, r.Y); using (GraphicsPath shape = Round(r, r.Width * 3 / 4)) g.FillPath(t, shape); }
+        } else {
+            Color tone = ColorOf(c.Name);
+            using (Brush fill = new LinearGradientBrush(r, ControlPaint.Light(tone, 0.6f), ControlPaint.Dark(tone, 0.08f), 60f)) using (GraphicsPath shape = Round(r, r.Width * 3 / 4)) g.FillPath(fill, shape);
+        }
+        using (Pen rim = new Pen(Color.FromArgb(45, 255, 255, 255), 1.5f)) using (GraphicsPath edge = Round(r, r.Width * 3 / 4)) g.DrawPath(rim, edge);
         if (c.Photo != null) return;
         using (Font f = new Font("Segoe UI Semibold", r.Height / 3f))
         using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
@@ -95,7 +101,15 @@ static class Ui {
         g.DrawImage(c.Banner, r, new RectangleF((c.Banner.Width - w) / 2, (c.Banner.Height - h) / 2, w, h), GraphicsUnit.Pixel);
     }
 
+    public static void Style(Control c, ControlStyles style, bool value) {
+        var method = typeof(Control).GetMethod("SetStyle", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        method.Invoke(c, new object[] { style, value });
+    }
+
     public static void Flat(Button b, Color back, Color fore) {
+        Style(b, ControlStyles.Selectable, false);   // без рамки из точек после нажатия
+        b.TabStop = false;
+        b.FlatAppearance.MouseOverBackColor = back; b.FlatAppearance.MouseDownBackColor = back;   // без вспышки
         b.Resize += delegate { if (b.Width > 16 && b.Height > 16) using (var path = Round(new Rectangle(0, 0, b.Width, b.Height), 16)) b.Region = new Region(path); };
         b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderSize = 0;
         b.BackColor = back; b.ForeColor = fore; b.Cursor = Cursors.Hand;
@@ -162,7 +176,7 @@ static class Wall {
                 using (Brush shade = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillRectangle(shade, all);
                 return wall;
             }
-            using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(14, 14, 26), Color.FromArgb(34, 22, 58), 60f)) g.FillRectangle(b, all);
+            using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(14, 14, 26), Color.FromArgb(58, 30, 86), 60f)) g.FillRectangle(b, all);
         }
         return wall;
     }
@@ -194,8 +208,7 @@ class GlassList : ListBox {
             if (end < Height)
                 using (Graphics g = Graphics.FromHdc(m.WParam)) {
                     Rectangle rest = new Rectangle(0, end, Width, Height - end);
-                    Wall.Paint(g, this, rest);
-                    using (Brush b = new SolidBrush(Color.FromArgb(235, 18, 18, 27))) g.FillRectangle(b, rest);
+                    using (Brush b = new SolidBrush(Color.FromArgb(24, 21, 58))) g.FillRectangle(b, rest);
                 }
             m.Result = (IntPtr)1;
             return;
@@ -208,11 +221,21 @@ class GlassList : ListBox {
 class ChatView : Panel {
     public Chat Chat;
     public Action<string> Play;
+    public Action<Msg> React;
+    public Action<ChatView, Msg, Point> MessageMenu;
+    readonly List<KeyValuePair<Rectangle, Msg>> bubbles = new List<KeyValuePair<Rectangle, Msg>>();
     readonly List<KeyValuePair<Rectangle, string>> voices = new List<KeyValuePair<Rectangle, string>>();
     protected override void OnMouseClick(MouseEventArgs e) {
         base.OnMouseClick(e);
         Point at = new Point(e.X, e.Y - AutoScrollPosition.Y);
+        if (e.Button == MouseButtons.Right) {
+            if (Chat != null && Chat.Rid == null && MessageMenu != null)
+                foreach (var b in bubbles) if (b.Key.Contains(at)) { MessageMenu(this, b.Value, e.Location); return; }
+            return;
+        }
         foreach (var v in voices) if (v.Key.Contains(at) && Play != null) { Play(v.Value); return; }
+        if (Chat != null && Chat.Rid != null && React != null)
+            foreach (var b in bubbles) if (b.Key.Contains(at)) { React(b.Value); return; }
     }
     // собирать кадр целиком перед показом, чтобы фон не мигал при прокрутке
     protected override CreateParams CreateParams {
@@ -236,13 +259,13 @@ class ChatView : Panel {
     }
     int Draw(Graphics g, bool paint) {
         int y = 16;
-        if (paint) voices.Clear();
+        if (paint) { voices.Clear(); bubbles.Clear(); }
         if (Chat == null) return y;
         int max = Math.Max(160, ClientSize.Width * 2 / 3);
         if (paint && Chat.Messages.Count == 0)
             using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             using (Brush gray = new SolidBrush(Ui.Muted))
-                g.DrawString(Chat.User == "" ? "Это ваши заметки. Их видите только вы.\n\nКак начать переписку:\n1. Введите @username друга в поиск слева (Ctrl+F)\n2. Нажмите на него в списке\n3. Напишите сообщение" : "Сообщений пока нет.\nНапишите первым или отправьте подарок.", Font, gray, ClientRectangle, mid);
+                g.DrawString(Chat.User == "" ? "Это ваши заметки. Их видите только вы.\n\nКак начать переписку:\n1. Введите @username друга в поиск слева (Ctrl+F)\n2. Нажмите на него в списке\n3. Напишите сообщение" : Chat.Rid != null ? "Сообщений пока нет." : "Сообщений пока нет.\nНапишите первым или отправьте подарок.", Font, gray, ClientRectangle, mid);
         DateTime day = DateTime.MinValue;
         using (Font bold = new Font("Segoe UI Semibold", 10f))
         using (Font small = new Font("Segoe UI", 8.5f))
@@ -258,7 +281,7 @@ class ChatView : Panel {
                 }
                 y += 34;
             }
-            string head = m.Mine ? "" : Chat.Label;
+            string head = m.Mine ? "" : Chat.Rid != null && Chat.Kind == "group" ? m.Author : Chat.Label;
             Gift gift = Gift.Find(m.Gift);
             SizeF t = g.MeasureString(m.Text, Font, max);
             int headH = head == "" ? 0 : 20;
@@ -268,9 +291,10 @@ class ChatView : Panel {
             int x = m.Mine ? ClientSize.Width - w - 18 : 18;
             if (paint) {
                 Rectangle bubble = new Rectangle(x, y, w, h);
+                bubbles.Add(new KeyValuePair<Rectangle, Msg>(bubble, m));
                 if (m.Media != null) voices.Add(new KeyValuePair<Rectangle, string>(bubble, m.Media));
                 using (GraphicsPath p = Ui.Round(bubble, 22))
-                using (Brush b = m.Mine ? (Brush)new LinearGradientBrush(bubble, Color.FromArgb(74, 108, 240), Color.FromArgb(124, 82, 217), 35f) : new SolidBrush(Color.FromArgb(32, 32, 45))) g.FillPath(b, p);
+                using (Brush b = m.Mine ? (Brush)new LinearGradientBrush(bubble, Color.FromArgb(232, 92, 80), Color.FromArgb(124, 82, 217), 35f) : new SolidBrush(Color.FromArgb(37, 33, 84))) g.FillPath(b, p);
                 if (headH > 0) using (Brush c = new SolidBrush(Ui.ColorOf(head))) g.DrawString(head, bold, c, x + 12, y + 8);
                 if (gift == null) g.DrawString(m.Text, Font, Ui.TextBrush, new RectangleF(x + 12, y + 9 + headH, t.Width + 2, t.Height + 2));
                 else {
@@ -290,6 +314,7 @@ class ChatView : Panel {
 }
 
 class ProfilePanel : Panel {
+    public bool Plain;
     public Button Back = new Button { Text = "← Назад", Bounds = new Rectangle(20, 10, 100, 30) };
     public Button Pick = new Button { Text = "Изменить фото", Bounds = new Rectangle(20, 312, 176, 34) };
     public Button Drop = new Button { Text = "Удалить фото", Bounds = new Rectangle(204, 312, 176, 34) };
@@ -342,8 +367,9 @@ class ProfilePanel : Panel {
     protected override void OnScroll(ScrollEventArgs e) { base.OnScroll(e); Invalidate(true); }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Invalidate(true); }
     protected override void OnPaintBackground(PaintEventArgs e) {
+        if (Plain) { e.Graphics.Clear(Ui.Back); return; }   // в карточке без обоев
         Wall.Paint(e.Graphics, this, ClientRectangle);
-        using (Brush b = new SolidBrush(Color.FromArgb(60, 6, 6, 11))) e.Graphics.FillRectangle(b, ClientRectangle);
+        using (Brush b = new SolidBrush(Color.FromArgb(60, 13, 11, 32))) e.Graphics.FillRectangle(b, ClientRectangle);
     }
     void Center() { card.Location = new Point(Math.Max(0, (ClientSize.Width - card.Width) / 2), AutoScrollPosition.Y); }
 
@@ -443,8 +469,8 @@ class ProfilePanel : Panel {
 }
 
 class DarkColors : ProfessionalColorTable {
-    static readonly Color Hover = Color.FromArgb(38, 50, 58);
-    static readonly Color Gap = Color.FromArgb(32, 32, 45);
+    static readonly Color Hover = Color.FromArgb(48, 43, 105);
+    static readonly Color Gap = Color.FromArgb(37, 33, 84);
     public override Color ToolStripDropDownBackground { get { return Ui.Back; } }
     public override Color ImageMarginGradientBegin { get { return Ui.Back; } }
     public override Color ImageMarginGradientMiddle { get { return Ui.Back; } }
@@ -485,7 +511,7 @@ class DarkRenderer : ToolStripProfessionalRenderer {
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (GraphicsPath p = Ui.Round(new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1), 18))
-        using (Pen edge = new Pen(Color.FromArgb(52, 66, 76))) e.Graphics.DrawPath(edge, p);
+        using (Pen edge = new Pen(Color.FromArgb(66, 58, 140))) e.Graphics.DrawPath(edge, p);
     }
 
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = Ui.Muted; base.OnRenderArrow(e); }
@@ -625,7 +651,7 @@ class Rail : Glass {
         Color color = active ? Ui.Link : Ui.Muted;
         if (active)
             using (GraphicsPath p = Ui.Round(r, 22))
-            using (Brush b = new SolidBrush(Color.FromArgb(46, 44, 86))) g.FillPath(b, p);
+            using (Brush b = new SolidBrush(Color.FromArgb(55, 49, 120))) g.FillPath(b, p);
         using (Image image = Icons.Draw(icon, color)) g.DrawImage(image, r.X + 17, r.Y + 9, 22, 22);
         Caption(g, text, r.Y + 35, color);
         if (count <= 0) return;
@@ -676,7 +702,7 @@ partial class Messenger : Form {
 
     Messenger(string name, string user, string bio) {
         myName = name; myUser = user; myBio = bio;
-        Text = "macans";
+        Text = "macans"; BackColor = Ui.ChatBack;
         Font = new Font("Segoe UI", 10.5f);
         Size = new Size(1160, 740); Icon = AppIcon.Load(48); MinimumSize = new Size(860, 560);
         StartPosition = FormStartPosition.CenterScreen;
@@ -706,19 +732,22 @@ partial class Messenger : Form {
         view.Dock = DockStyle.Fill;
         Panel right = new Panel { Dock = DockStyle.Fill };
         right.Controls.Add(view); right.Controls.Add(header); right.Controls.Add(bottom);
-        top = new Glass { Dock = DockStyle.Top, Height = 104, Padding = new Padding(14, 52, 14, 10) };
+        top = new Glass { Dock = DockStyle.Top, Height = 62, Padding = new Padding(62, 12, 14, 8) };
         top.Paint += delegate(object o, PaintEventArgs e) {
-            using (Font f = new Font("Segoe UI Semibold", 20f)) e.Graphics.DrawString(showArchive ? "Архив" : "Чаты", f, Ui.TextBrush, 12, 9);
         };
-        Ui.Placeholder(search, "Найти друга по @username");
+        Ui.Placeholder(search, "Поиск");
         top.Controls.Add(Ui.Pill(search));
-        Button groups = RoomButton("Группы +", 236, 10, 122);
-        groups.Click += delegate { OpenRooms(); };
-        top.Controls.Add(groups); groups.BringToFront();
+        top.Tint = Color.FromArgb(24, 21, 58);
+        Button burger = RoomButton("≡", 10, 12, 42);
+        burger.Font = new Font("Segoe UI", 16f);
+        burger.Click += delegate { ShowDrawer(); };
+        top.Controls.Add(burger); burger.BringToFront();
+        Ui.Flat(burger, Ui.Back, Ui.Muted);
+
         typing.Interval = 400;
         typing.Tick += delegate { typing.Stop(); Search(); };
         search.TextChanged += delegate { typing.Stop(); typing.Start(); Filter(); };
-        left = new Panel { Dock = DockStyle.Left, Width = 373, Padding = new Padding(0, 0, 1, 0), BackColor = Ui.Line };
+        left = new Panel { Dock = DockStyle.Left, Width = 320, Padding = new Padding(0, 0, 1, 0), BackColor = Ui.Line };
         list.Dock = DockStyle.Fill;
         list.MouseClick += delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left && (profile.Visible || mac.Visible)) Open((Chat)list.SelectedItem); };
         list.MouseUp += delegate(object o, MouseEventArgs e) {
@@ -726,8 +755,8 @@ partial class Messenger : Form {
             int i = list.IndexFromPoint(e.Location);
             if (i >= 0 && i < list.Items.Count && list.GetItemRectangle(i).Contains(e.Location)) ShowMenu((Chat)list.Items[i], e.Location);
         };
-        rail.ShowChats += delegate { if (mac.Visible) Open(view.Chat); showArchive = false; Filter(); };
-        rail.ShowArchive += delegate { if (mac.Visible) Open(view.Chat); showArchive = true; Filter(); };
+        rail.ShowChats += delegate { if (mac.Visible) Open(view.Chat); showArchive = false; ShowRooms(null); };
+        rail.ShowArchive += delegate { if (mac.Visible) Open(view.Chat); showArchive = true; ShowRooms(null); };
         rail.ShowMac += delegate { ShowMac(); };
         rail.ShowStory += delegate { ShowStories(); };
         rail.ShowProfile += delegate { ShowDrawer(); };
@@ -758,6 +787,8 @@ partial class Messenger : Form {
         right.Controls.Add(profile);
         right.Controls.Add(mac);
         mac.Back.Click += delegate { Open(view.Chat); };
+        view.React += React;
+        view.MessageMenu += ShowMessageMenu;
         profile.Back.Click += delegate { CloseProfile(); };
         profile.Save.Click += delegate { SaveProfile(); };
         profile.Password.Click += delegate { SetPassword(); };
@@ -784,7 +815,7 @@ partial class Messenger : Form {
         header.Cursor = Cursors.Hand;
         Ui.Flat(profile.Save, Ui.Accent, Color.White);
         foreach (Button b in new Button[] { profile.Back, profile.Pick, profile.Drop, profile.PickBanner, profile.DropBanner }) Ui.Flat(b, Ui.Soft, Ui.Link);
-        left.Controls.Add(list); left.Controls.Add(banner); left.Controls.Add(top); left.Controls.Add(rail);
+        left.Controls.Add(list); left.Controls.Add(BuildRoomsBar()); left.Controls.Add(banner); left.Controls.Add(BuildArchiveRow()); left.Controls.Add(top); left.Controls.Add(BuildGrip());
         Controls.Add(right); Controls.Add(left);
 
         foreach (Button b in new Button[] { profile.Back, profile.Pick, profile.Drop, profile.PickBanner, profile.DropBanner, profile.Save }) Rounded(b, 18);
@@ -955,6 +986,7 @@ partial class Messenger : Form {
     }
 
     void Sync() {
+        if (myUser != "") PollRooms();
         if (busy || myUser == "") return;
         busy = true;
         Action<int, string> fail = delegate(int code, string error) {
@@ -967,7 +999,7 @@ partial class Messenger : Form {
         }
         Dictionary<string, object> req = Req("sync");
         List<string> watch = new List<string>();
-        foreach (Chat c in chats) if (c != saved) watch.Add(c.Id);
+        foreach (Chat c in chats) if (c != saved && c.Rid == null) watch.Add(c.Id);
         req["watch"] = watch; req["ack"] = ack;
         Call(req, delegate(Dictionary<string, object> a) {
             busy = false; Status("");
@@ -1101,7 +1133,8 @@ partial class Messenger : Form {
         List<Chat> shown = new List<Chat>();
         foreach (Chat c in chats) {
             bool contact = c == saved || c.Added;
-            bool match = q == "" ? contact && c.Archived == showArchive
+            contact = contact || c.Rid != null;
+            bool match = q == "" ? contact && c.Archived == showArchive && (roomsOnly == null || c.Kind == roomsOnly)
                 : c.User.StartsWith(q, StringComparison.OrdinalIgnoreCase)
                   || (contact && (c.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0 || c.Alias.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) >= 0));
             if (match) shown.Add(c);
@@ -1111,6 +1144,7 @@ partial class Messenger : Form {
             if (c.Archived) rail.ArchiveUnread += c.Unread; else rail.ChatsUnread += c.Unread;
         }
         rail.Invalidate(); top.Invalidate();
+        if (archiveRow != null) { archiveRow.Visible = q == "" && (showArchive || chats.Exists(delegate(Chat x) { return x.Archived; })); archiveRow.Invalidate(); }
 
         // закреплённые сверху, дальше по времени последнего сообщения
         List<Chat> order = new List<Chat>(shown);
@@ -1144,10 +1178,10 @@ partial class Messenger : Form {
     void Open(Chat c) {
         if (c == null) return;
         CloseProfile();
-        bool fresh = c != saved && !c.Added;
+        bool fresh = c != saved && c.Rid == null && !c.Added;
         if (fresh) { c.Added = true; c.AddedAt = DateTime.Now.Ticks; SaveHistory(); }
         if (c.Unread > 0) { c.Unread = 0; view.Chat = c; SaveHistory(); Filter(); }
-        view.Chat = c; giftButton.Visible = c != saved; view.ToBottom(); UpdateHeader(); list.Invalidate(); input.Focus();
+        view.Chat = c; giftButton.Visible = c != saved && c.Rid == null; mic.Visible = c.Rid == null; bottom.Visible = CanWrite(c); view.ToBottom(); UpdateHeader(); list.Invalidate(); input.Focus();
         if (fresh) { Filter(); list.TopIndex = 0; }
     }
 
@@ -1174,6 +1208,7 @@ partial class Messenger : Form {
         }
         Ui.Avatar(g, c, new Rectangle(20, 15, 42, 42));
         string sub = c == saved ? "заметки для себя"
+            : c.Rid != null ? (c.Kind == "channel" ? "канал · подписчиков: " : "группа · участников: ") + c.Members + " · @" + c.User
             : c.Blocked ? "@" + c.User + " · заблокирован"
             : "@" + c.User + " · " + SeenText(c);
         g.DrawString(c.Label, title, c.Ink, 74, 15);
@@ -1192,15 +1227,27 @@ partial class Messenger : Form {
         string text = box.Text.Trim();
         if (c == null || text == "") return;
         if (Command(text, box)) return;
+        if (c.Rid != null) {
+            Dictionary<string, object> post = RoomReq("send", c.Rid); post["text"] = text;
+            button.Enabled = false;
+            Call(post, delegate(Dictionary<string, object> a) {
+                button.Enabled = true;
+                if (!box.IsDisposed && box.Text.Trim() == text) box.Clear();
+                ApplyRoom(a);
+            }, delegate(int code, string error) { button.Enabled = true; Toast.Show("Не отправлено: " + error); });
+            return;
+        }
         if (c.Blocked) { Toast.Show("Сначала разблокируйте этого пользователя."); return; }
         long sentId = 0;
+        string full = (c.ReplyTo ?? "") + text;
         Action done = delegate {
-            if (sentId == 0 || !c.Messages.Exists(delegate(Msg x) { return x.Id == sentId; })) c.Messages.Add(new Msg { Id = sentId, Text = text, Mine = true });
+            c.ReplyTo = null;
+            if (sentId == 0 || !c.Messages.Exists(delegate(Msg x) { return x.Id == sentId; })) c.Messages.Add(new Msg { Id = sentId, Text = full, Mine = true });
             if (!box.IsDisposed && box.Text.Trim() == text && (box != input || view.Chat == c)) box.Clear();
             button.Enabled = true; SaveHistory(); RefreshViews(c); Filter();
         };
         if (c == saved) { done(); return; }
-        Dictionary<string, object> req = Req("send"); req["to"] = c.Id; req["text"] = text;
+        Dictionary<string, object> req = Req("send"); req["to"] = c.Id; req["text"] = full;
         button.Enabled = false;
         Call(req, delegate(Dictionary<string, object> a) { sentId = Convert.ToInt64(a["id"]); done(); }, delegate(int code, string error) {
             button.Enabled = true; Toast.Show("Не отправлено: " + error);
@@ -1251,8 +1298,34 @@ partial class Messenger : Form {
         if (c == null || c == saved) return;
         if (c.Blocked) { Toast.Show("Сначала разблокируйте этого пользователя."); return; }
         if (!registered) { Toast.Show("Нет связи с сервером, попробуйте чуть позже."); return; }
-        Gift gift = GiftPicker.Ask(button.FindForm(), c.Title, macBalance, Font);
-        if (gift == null) return;
+        // панель своя в каждом окне: в главном и в отдельном окне чата
+        Control bar = button;
+        while (bar.Dock != DockStyle.Bottom) bar = bar.Parent;
+        Control host = bar.Parent;
+        GiftPanel panel = null;
+        foreach (Control x in host.Controls) if (x is GiftPanel) panel = (GiftPanel)x;
+        if (panel == null) panel = MakeGiftPanel(host, bar, button);
+        if (panel.Visible) { panel.CloseIt(); return; }
+        panel.Tag = c;
+        panel.Height = Math.Min(390, host.Height * 2 / 3);
+        panel.Open(macBalance);
+    }
+
+    GiftPanel MakeGiftPanel(Control host, Control bar, Button button) {
+        GiftPanel panel = new GiftPanel { Font = Font };
+        host.Controls.Add(panel);
+        host.Controls.SetChildIndex(panel, host.Controls.GetChildIndex(bar));
+        panel.Picked += delegate(Gift g) { BuyGift((Chat)panel.Tag, button, g); };
+        if (host == view.Parent) {
+            // переключили чат: панель закрывается, чтобы подарок не ушёл не тому
+            System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer { Interval = 150 };
+            watch.Tick += delegate { if (panel.Visible && (view.Chat != (Chat)panel.Tag || !view.Visible || !bar.Visible || profile.Visible || mac.Visible)) panel.CloseIt(); };
+            watch.Start();
+        }
+        return panel;
+    }
+
+    void BuyGift(Chat c, Button button, Gift gift) {
         Dictionary<string, object> req = Req("gift"); req["to"] = c.Id; req["gift"] = gift.Id;
         button.Enabled = false;
         Call(req, delegate(Dictionary<string, object> a) {
@@ -1323,6 +1396,7 @@ partial class Messenger : Form {
             catch (DllNotFoundException) { }
         };
         v = new ChatView { Chat = c, Dock = DockStyle.Fill };
+        v.MessageMenu += ShowMessageMenu;
         TextBox box = new TextBox { MaxLength = 2000 };
         Ui.Placeholder(box, "Сообщение…");
         Button button = SendButton();
@@ -1341,6 +1415,7 @@ partial class Messenger : Form {
         window.Activated += delegate { if (c.Unread > 0) { c.Unread = 0; SaveHistory(); Filter(); } };
         window.FormClosed += delegate { windows.Remove(c); };
         windows[c] = v;
+        Fx.FadeIn(window);
         window.Show();
         v.ToBottom(); box.Focus();
     }
@@ -1355,21 +1430,19 @@ partial class Messenger : Form {
             Graphics g = buffer.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            Wall.Paint(g, list, r);
-            using (Brush bg = new SolidBrush(Color.FromArgb(235, 18, 18, 27))) g.FillRectangle(bg, r);
+            using (Brush bg = new SolidBrush(Color.FromArgb(24, 21, 58))) g.FillRectangle(bg, r);
             Rectangle card = new Rectangle(r.X + 8, r.Y + 3, r.Width - 16, r.Height - 6);
             using (GraphicsPath p = Ui.Round(card, 26)) {
                 if (sel || e.Index == hover)
-                    using (Brush b = new SolidBrush(sel ? Color.FromArgb(46, 44, 86) : Ui.Soft)) g.FillPath(b, p);
+                    using (Brush b = sel ? (Brush)new LinearGradientBrush(card, Color.FromArgb(214, 76, 96), Color.FromArgb(112, 76, 200), 15f) : new SolidBrush(Color.FromArgb(42, 37, 94))) g.FillPath(b, p);
             }
-            if (sel) using (Brush mark = new SolidBrush(Ui.Link)) g.FillRectangle(mark, card.X, card.Y + 20, 3, card.Height - 40);
-            Ui.Avatar(g, c, new Rectangle(card.X + 10, card.Y + 11, 50, 50));
+                        Ui.Avatar(g, c, new Rectangle(card.X + 10, card.Y + 11, 50, 50));
             if (Online(c)) {
                 using (Brush ring = new SolidBrush(Ui.Back)) g.FillEllipse(ring, card.X + 46, card.Y + 46, 16, 16);
                 g.FillEllipse(Brushes.LimeGreen, card.X + 48, card.Y + 48, 12, 12);
             }
             Msg m = c.Messages.Count > 0 ? c.Messages[c.Messages.Count - 1] : null;
-            string last = m != null ? (m.Mine ? "Вы: " : "") + m.Text.Replace('\n', ' ') : c == saved ? "Нет сообщений" : Online(c) ? "в сети" : "не в сети";
+            string last = m != null ? (m.Mine ? "Вы: " : "") + m.Text.Replace('\n', ' ') : c == saved ? "Нет сообщений" : c.Rid != null ? (c.Kind == "channel" ? "канал" : "группа") : Online(c) ? "в сети" : "не в сети";
             Color soft = sel ? Ui.Ink : Ui.Muted;
             using (Font small = new Font("Segoe UI", 8.5f))
             using (Brush gray = new SolidBrush(soft))
@@ -1454,16 +1527,24 @@ partial class Messenger : Form {
         catch (DllNotFoundException) { }
     }
 
+    // круглая кнопка 40×40 по центру; назначается после Ui.Flat и заменяет его скругление
+    static void Circle(Button b) {
+        b.Resize += delegate {
+            using (GraphicsPath dot = new GraphicsPath()) { dot.AddEllipse((b.Width - 40) / 2, (b.Height - 40) / 2, 40, 40); b.Region = new Region(dot); }
+        };
+    }
+
     static Button SendButton() {
         Button button = new Button { Dock = DockStyle.Right, Width = 40, AccessibleName = "Отправить" };
         Ui.Flat(button, Ui.Accent, Color.White);
-        GraphicsPath dot = new GraphicsPath(); dot.AddEllipse(0, 0, 40, 40); button.Region = new Region(dot);
+        Circle(button);
         button.Paint += delegate(object o, PaintEventArgs e) {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            Rectangle all = new Rectangle(0, 0, 40, 40);
-            using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(22, 170, 140), Color.FromArgb(16, 128, 128), 45f))
+            int top_ = (button.Height - 40) / 2;
+            Rectangle all = new Rectangle(0, top_, 40, 40);
+            using (LinearGradientBrush b = new LinearGradientBrush(all, Color.FromArgb(255, 134, 84), Color.FromArgb(123, 92, 240), 45f))
                 e.Graphics.FillRectangle(b, 0, 0, button.Width, button.Height);
-            e.Graphics.FillPolygon(Brushes.White, new Point[] { new Point(11, 11), new Point(31, 20), new Point(11, 29), new Point(15, 20) });
+            e.Graphics.FillPolygon(Brushes.White, new Point[] { new Point(11, top_ + 11), new Point(31, top_ + 20), new Point(11, top_ + 29), new Point(15, top_ + 20) });
         };
         return button;
     }
@@ -1487,12 +1568,13 @@ partial class Messenger : Form {
         LoadGifts(myUser, "Нажмите на подарок, чтобы продать.");
         bool first = myUser == "";
         profile.Back.Visible = !first; left.Enabled = !first;
-        ShowPanel(profile);
+        if (first) ShowPanel(profile); else FloatProfile();
         AcceptButton = profile.Save;
     }
 
     void ShowProfile(Chat c) {
         if (c == null || c.User == "") return;
+        if (c.Rid != null) { RoomMenu(c, header, new Point(20, header.Height - 6)); return; }
         profile.Fill(c.Title, c.User, c.Bio, c.Photo, c.Banner, SeenText(c) + (c.Premium ? " · ★ premium" : "") + (c.Alias == "" ? "" : " · в профиле: " + c.Name), false);
         profile.Gifts.CanSell = false;
         profile.Mark(c.Premium, c.Badge, c.NameColor);
@@ -1517,19 +1599,7 @@ partial class Messenger : Form {
 
     void ShowDrawer() {
         if (myUser == "") { ShowMine(); return; }
-        Sheet s = new Sheet("macans");
-        s.Person(Self(), "@" + myUser);
-        s.Gap();
-        s.Row("user", "Мой профиль", "", ShowCard);
-        s.Row("chats", "Чаты", "", delegate { CloseProfile(); showArchive = false; Filter(); });
-        s.Row("pin", "Избранное (заметки)", "", delegate { showArchive = false; Filter(); Open(saved); });
-        s.Row("archive", "Архив", "", delegate { CloseProfile(); showArchive = true; Filter(); });
-        s.Row("mac", "Кошелёк Mac", macBalance < 0 ? "" : macBalance.ToString(), ShowMac);
-        s.Row("star", "macans premium", "", ShowPremium);
-        s.Row("story", "Истории", "", ShowStories);
-        if (role != "") s.Row("block", "Админ-панель", "", ShowAdmin);
-        s.Row("gear", "Настройки", "", ShowSettings);
-        s.Open(this, true);
+        OpenDrawer();
     }
 
     void ShowCard() {
@@ -1547,20 +1617,17 @@ partial class Messenger : Form {
         Sheet s = new Sheet("Настройки");
         s.Person(Self(), "@" + myUser);
         s.Gap();
-        s.Row("user", "Мой аккаунт", "", ShowMine);
         s.Row("wall", "Фон чатов", "", ShowWallMenu);
         s.Row("user", "Был(а) в сети: недавно", "", delegate { SetRecent(true); });
         s.Row("user", "Был(а) в сети: точно", "", delegate { SetRecent(false); });
-        s.Row("chats", "Группы и каналы", "", OpenRooms);
         s.Row("chats", "Поддержка", "", OpenSupport);
         s.Row("mac", "Купить Mac", "", BuyMac);
+        s.Row("gift", "Ежедневный бонус +50 Mac", "", DailyBonus);
         s.Row("user", "Выйти из аккаунта", "", Logout);
         s.Gap();
-        s.Row("star", "macans premium", "", ShowPremium);
-        s.Row("mac", "Мои Mac", macBalance < 0 ? "" : macBalance.ToString(), ShowMac);
         s.Row("gift", "Отправить подарок", "", delegate {
-            if (view.Chat == null || view.Chat == saved) Toast.Show("Сначала откройте чат с другом.");
-            else SendGift(view.Chat, giftButton);
+            if (view.Chat == null || view.Chat == saved || view.Chat.Rid != null) Toast.Show("Сначала откройте чат с другом.");
+            else { if (profile.Visible || mac.Visible) Open(view.Chat); SendGift(view.Chat, giftButton); }
         });
         s.Open(this, false);
     }
@@ -1615,14 +1682,16 @@ partial class Messenger : Form {
 
     void ShowAdmin() {
         string key = File.Exists(AdminKeyPath) ? File.ReadAllText(AdminKeyPath).Trim() : "";
-        using (AdminPanel panel = new AdminPanel(role == "owner", key, delegate(Dictionary<string, object> data) {
+        AdminPanel panel = new AdminPanel(role == "owner", key, delegate(Dictionary<string, object> data) {
             if (data.ContainsKey("key")) {
                 try { File.WriteAllText(AdminKeyPath, (string)data["key"]); } catch (Exception) { }
             }
             Dictionary<string, object> req = Req((string)data["action"]);
             foreach (KeyValuePair<string, object> x in data) req[x.Key] = x.Value;
             Call(req, delegate { Toast.Show("Готово."); }, delegate(int code, string error) { Toast.Show(error); });
-        })) panel.ShowDialog(this);
+        });
+        Pretty(panel);
+        Embed(this, panel, null);
     }
 
     int giftsRequest;
@@ -1641,7 +1710,7 @@ partial class Messenger : Form {
                 string id = Str(o, "from").ToLowerInvariant();
                 Chat from = chats.Find(delegate(Chat x) { return x != saved && x.Id == id; });
                 if (from == null) from = new Chat { Id = id, Name = Str(o, "name") };
-                received.Add(new ReceivedGift { Gift = gift, From = from, Time = Convert.ToInt64(((Dictionary<string, object>)o)["time"]), Sell = Convert.ToInt64(((Dictionary<string, object>)o)["sell"]) });
+                received.Add(new ReceivedGift { Gift = gift, From = from, Time = Convert.ToInt64(((Dictionary<string, object>)o)["time"]), Sell = Convert.ToInt64(((Dictionary<string, object>)o)["sell"]), No = ((Dictionary<string, object>)o).ContainsKey("no") ? Convert.ToInt64(((Dictionary<string, object>)o)["no"]) : 0 });
             }
             profile.Gifts.Set(received, caption); profile.PlaceGifts();
         }, delegate(int code, string error) {
@@ -1652,6 +1721,7 @@ partial class Messenger : Form {
     }
 
     void ShowPanel(Control panel) {
+        DockProfile();
         header.Visible = bottom.Visible = false;
         profile.Visible = mac.Visible = false;
         panel.Visible = true; panel.BringToFront();
@@ -1664,9 +1734,10 @@ partial class Messenger : Form {
 
     void CloseProfile() {
         if (myUser == "") return;
+        DockProfile();
         profile.Visible = mac.Visible = false; left.Enabled = true;
         rail.Mac = false; rail.Invalidate();
-        header.Visible = bottom.Visible = true;
+        header.Visible = true; bottom.Visible = CanWrite(view.Chat);
         AcceptButton = send;
     }
 
@@ -1706,6 +1777,7 @@ partial class Messenger : Form {
     }
 
     void ShowMenu(Chat c, Point at) {
+        if (c.Rid != null) { RoomMenu(c, list, at); return; }
         menu.Items.Clear();
         AddItem(c, "window", "Открыть в отдельном окне", delegate {
             c.Unread = 0; OpenWindow(c);
@@ -1762,6 +1834,7 @@ partial class Messenger : Form {
             Ui.Flat(ok, Ui.Accent, Color.White); Ui.Flat(cancel, Ui.Soft, Ui.Ink);
             box.Controls.AddRange(new Control[] { hint, name, ok, cancel });
             box.AcceptButton = ok; box.CancelButton = cancel;
+            Fx.FadeIn(box);
             if (box.ShowDialog(this) != DialogResult.OK) return;
             string text = name.Text.Trim();
             c.Alias = text == c.Name ? "" : text;
@@ -1811,7 +1884,7 @@ partial class Messenger : Form {
         if (!canSave) return;
         List<object> all = new List<object>();
         foreach (Chat c in chats) {
-            if (c != saved && !c.Added) continue;
+            if (c.Rid != null || (c != saved && !c.Added)) continue;   // группы хранятся на сервере
             List<object> messages = new List<object>();
             foreach (Msg m in c.Messages) {
                 Dictionary<string, object> x = new Dictionary<string, object>();
@@ -1890,8 +1963,10 @@ partial class Messenger : Form {
             if (File.Exists(BannerPath)) myBanner = File.ReadAllBytes(BannerPath);
         } catch (IOException) { }
         if (!File.Exists(AuthPath) && user == "") {
-            using (AuthForm auth = new AuthForm(name, user))
+            using (AuthForm auth = new AuthForm(name, user)) {
+                Fx.FadeIn(auth);
                 if (auth.ShowDialog() != DialogResult.OK) return;
+            }
             Main();   // перечитываем сохранённый профиль
             return;
         }

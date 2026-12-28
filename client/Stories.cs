@@ -31,6 +31,7 @@ partial class Messenger {
 
             int start = -1; bool create = false;
             using (StoryList menu = new StoryList(order, PremiumActive, Self())) {
+                Fx.FadeIn(menu);
                 menu.ShowDialog(this);
                 start = menu.Chosen; create = menu.Create;
             }
@@ -59,7 +60,7 @@ partial class Messenger {
     static Bitmap Frame(Image picture) {
         Bitmap frame = new Bitmap(360, 640);
         using (Graphics g = Graphics.FromImage(frame)) {
-            Color top = Color.FromArgb(18, 140, 120), low = Color.FromArgb(52, 60, 130);
+            Color top = Color.FromArgb(240, 104, 70), low = Color.FromArgb(120, 52, 100);
             if (picture != null)
                 using (Bitmap tiny = new Bitmap(picture, 1, 8)) { top = tiny.GetPixel(0, 0); low = tiny.GetPixel(0, 7); }
             using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, 360, 640), top, low, 90f)) g.FillRectangle(b, 0, 0, 360, 640);
@@ -137,6 +138,7 @@ partial class Messenger {
             Ui.Flat(ok, Ui.Accent, Color.White);
             box.Controls.AddRange(new Control[] { preview, caption, time, flip, turn, brush, cancel, ok });
             box.AcceptButton = ok; box.CancelButton = cancel;
+            Fx.FadeIn(box);
             DialogResult answer = box.ShowDialog(this);
             if (video) {
                 System.Windows.Controls.MediaElement shown = (System.Windows.Controls.MediaElement)((System.Windows.Forms.Integration.ElementHost)preview).Child;
@@ -160,7 +162,7 @@ partial class Messenger {
     }
 
     void Watch(List<StoryGroup> groups, int start) {
-        using (StoryViewer viewer = new StoryViewer(this, groups, start)) viewer.ShowDialog(this);
+        using (StoryViewer viewer = new StoryViewer(this, groups, start)) { Fx.FadeIn(viewer); viewer.ShowDialog(this); }
     }
 
     // окно просмотра: одно на все истории, листается без переоткрытия
@@ -515,9 +517,9 @@ static class StoryArt {
     // кольцо вокруг аватарки: цветное у новых историй, серое у просмотренных
     public static void Ring(Graphics g, Chat who, Rectangle r, bool fresh) {
         if (fresh)
-            using (LinearGradientBrush b = new LinearGradientBrush(Rectangle.Inflate(r, 2, 2), Color.FromArgb(150, 172, 255), Color.FromArgb(132, 100, 210), 45f))
+            using (LinearGradientBrush b = new LinearGradientBrush(Rectangle.Inflate(r, 2, 2), Color.FromArgb(255, 170, 130), Color.FromArgb(170, 70, 140), 45f))
             using (Pen pen = new Pen(b, 3)) g.DrawEllipse(pen, r);
-        else using (Pen pen = new Pen(Color.FromArgb(70, 82, 92), 2)) g.DrawEllipse(pen, r);
+        else using (Pen pen = new Pen(Color.FromArgb(78, 70, 150), 2)) g.DrawEllipse(pen, r);
         Ui.Avatar(g, who, Rectangle.Inflate(r, -5, -5));
     }
 }
@@ -584,7 +586,7 @@ class StoryList : Form {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle area = new Rectangle(12, 0, p.Width - 13, 70);
             using (GraphicsPath card = Ui.Round(area, 28))
-            using (Brush b = new SolidBrush(over ? Color.FromArgb(40, 58, 64) : Ui.Soft)) g.FillPath(b, card);
+            using (Brush b = new SolidBrush(over ? Color.FromArgb(55, 49, 120) : Ui.Soft)) g.FillPath(b, card);
             Rectangle face = new Rectangle(22, 9, 52, 52);
             StoryArt.Ring(g, who, face, fresh);
             if (add) {

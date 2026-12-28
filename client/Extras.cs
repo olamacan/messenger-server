@@ -18,12 +18,15 @@ partial class Messenger {
     void InitVoice() {
         mic = new Button { Text = "", Dock = DockStyle.Right, Width = 46 };
         Ui.Flat(mic, Ui.Accent, Color.White);
+        Circle(mic);
+        mic.Width = 48;
         mic.Paint += delegate(object o, PaintEventArgs e) { DrawMic(e.Graphics, mic.Size, recordTo != null); };
         mic.Click += delegate { if (recordTo == null) StartVoice(); else StopVoice(); };
         bottom.Controls.Add(mic);
         recordLimit = new System.Windows.Forms.Timer { Interval = 30000 };
         recordLimit.Tick += delegate { StopVoice(); };
         view.Play = PlayVoice;
+        Shown += delegate { Calm(this); };
         System.Windows.Forms.Timer pull = new System.Windows.Forms.Timer { Interval = 4000 };
         pull.Tick += delegate { PullSent(); };
         pull.Start();
@@ -38,6 +41,9 @@ partial class Messenger {
                 sentSince = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds;
         }
         Dictionary<string, object> req = Req("history"); req["since"] = sentSince;
+        long changes = 0;
+        try { if (File.Exists(mark + ".changes")) long.TryParse(File.ReadAllText(mark + ".changes"), out changes); } catch (Exception) { }
+        req["changes"] = changes;
         string my = Convert.ToString(req["user"]).ToLower();
         Call(req, delegate(Dictionary<string, object> a) {
             bool changed = false;
@@ -59,9 +65,29 @@ partial class Messenger {
                     changed = true; RefreshViews(c);
                 }
             }
+            if (a.ContainsKey("changes"))
+                foreach (object o in (System.Collections.IEnumerable)a["changes"]) {
+                    Dictionary<string, object> x = (Dictionary<string, object>)o;
+                    changes = Math.Max(changes, Convert.ToInt64(x["n"]));
+                    string who = Str(x, "peer"); long mid = Convert.ToInt64(x["mid"]);
+                    Chat target = chats.Find(delegate(Chat y) { return y != saved && y.Id == who; });
+                    if (target == null) continue;
+                    Msg found = target.Messages.Find(delegate(Msg y) { return y.Id == mid; });
+                    if (found == null) continue;
+                    if (Convert.ToBoolean(x["del"])) target.Messages.Remove(found); else found.Text = Str(x, "text");
+                    changed = true; RefreshViews(target);
+                }
+            try { File.WriteAllText(mark + ".changes", changes.ToString()); } catch (Exception) { }
             try { File.WriteAllText(mark, sentSince.ToString()); } catch (Exception) { }
             if (changed) { SaveHistory(); Filter(); }
         }, delegate(int code, string error) { });
+    }
+
+    // двойная буферизация всех панелей: ничего не мигает при перерисовке
+    static void Calm(Control root) {
+        if (root is Panel) Ui.Style(root, ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        foreach (Control child in root.Controls) Calm(child);
+        root.ControlAdded += delegate(object o, ControlEventArgs e) { Calm(e.Control); };
     }
 
     void StartVoice() {
@@ -120,7 +146,7 @@ partial class Messenger {
         return c;
     }
 
-    void OpenSupport() { CloseProfile(); showArchive = false; Chat c = SupportChat(); Filter(); Open(c); }
+    void OpenSupport() { CloseProfile(); showArchive = false; Chat c = SupportChat(); ShowRooms(null); Open(c); }
 
     void BuyMac() {
         Sheet s = new Sheet("Купить Mac");
@@ -177,5 +203,85 @@ class QrForm : Form {
             } else if (a.ContainsKey("token")) { Account = a; DialogResult = DialogResult.OK; }
         };
         web.UploadStringAsync(new Uri(Config.Server), json.Serialize(req));
+    }
+}
+
+// действия с сообщениями в личных чатах
+partial class Messenger {
+    static string Body(string text) {
+        if (text.StartsWith("↩") || text.StartsWith("↪")) { int i = text.IndexOf('\n'); if (i >= 0) return text.Substring(i + 1); }
+        return text;
+    }
+
+    void ShowMessageMenu(ChatView from, Msg m, Point at) {
+        Chat c = from.Chat;
+        ContextMenuStrip actions = new ContextMenuStrip { Renderer = new DarkRenderer(), Font = Font };
+        actions.Items.Add("Ответить", null, delegate {
+            string quote = Body(m.Text).Replace('\n', ' ');
+            if (quote.Length > 60) quote = quote.Substring(0, 60);
+            c.ReplyTo = "↩ «" + quote + "»\n";
+            Toast.Show("Напишите ответ и нажмите Enter.");
+        });
+        if (c.ReplyTo != null) actions.Items.Add("Отменить ответ", null, delegate { c.ReplyTo = null; });
+        if (m.Media == null && m.Gift == null) {
+            actions.Items.Add("Копировать", null, delegate { Clipboard.SetText(m.Text); });
+            ToolStripMenuItem forward = new ToolStripMenuItem("Переслать");
+            string author = m.Mine ? "меня" : c.Name;
+            foreach (Chat each in chats) {
+                Chat to = each;
+                if (to.Rid != null || to.Blocked || (to != saved && !to.Added)) continue;
+                forward.DropDownItems.Add(to == saved ? "Избранное" : to.Title, null, delegate { Forward(to, "↪ Переслано от " + author + "\n" + Body(m.Text)); });
+            }
+            actions.Items.Add(forward);
+        }
+        if (m.Mine && m.Gift == null && (m.Id != 0 || c == saved)) {
+            if (m.Media == null) actions.Items.Add("Изменить", null, delegate {
+                string text = AskText(m.Text);
+                if (text != null) Change(c, m, text);
+            });
+            actions.Items.Add("Удалить у всех", null, delegate {
+                if (MessageBox.Show("Удалить сообщение у всех?", "macans", MessageBoxButtons.YesNo) == DialogResult.Yes) Change(c, m, null);
+            });
+        }
+        actions.Show(from, at);
+    }
+
+    // text == null означает удаление
+    void Change(Chat c, Msg m, string text) {
+        Action done = delegate {
+            if (text == null) c.Messages.Remove(m); else m.Text = text;
+            SaveHistory(); RefreshViews(c); Filter();
+        };
+        if (c == saved) { done(); return; }
+        Dictionary<string, object> req = Req("edit"); req["to"] = c.Id; req["mid"] = m.Id;
+        if (text == null) req["del"] = true; else req["text"] = text;
+        Call(req, delegate(Dictionary<string, object> a) { done(); }, delegate(int code, string error) { Toast.Show("Не получилось: " + error); });
+    }
+
+    void Forward(Chat to, string text) {
+        Action<long> done = delegate(long id) {
+            to.Messages.Add(new Msg { Id = id, Text = text, Mine = true });
+            SaveHistory(); RefreshViews(to); Filter(); Toast.Show("Переслано.");
+        };
+        if (to == saved) { done(0); return; }
+        Dictionary<string, object> req = Req("send"); req["to"] = to.Id; req["text"] = text;
+        Call(req, delegate(Dictionary<string, object> a) { done(Convert.ToInt64(a["id"])); }, delegate(int code, string error) { Toast.Show("Не переслано: " + error); });
+    }
+
+    string AskText(string old) {
+        using (Form box = new Form { Text = "Изменить сообщение", Font = Font, ClientSize = new Size(420, 170), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterParent }) {
+            TextBox field = new TextBox { Multiline = true, MaxLength = 2000, Text = old.Replace("\n", "\r\n"), Bounds = new Rectangle(12, 12, 396, 100) };
+            Button ok = new Button { Text = "Сохранить", Bounds = new Rectangle(288, 126, 120, 32), DialogResult = DialogResult.OK };
+            box.Controls.Add(field); box.Controls.Add(ok);
+            if (box.ShowDialog(this) != DialogResult.OK) return null;
+            string text = field.Text.Replace("\r\n", "\n").Trim();
+            return text == "" ? null : text;
+        }
+    }
+
+    void DailyBonus() {
+        Call(Req("daily"), delegate(Dictionary<string, object> a) {
+            SetBalance(Convert.ToInt64(a["balance"])); Toast.Show("+50 Mac");
+        }, delegate(int code, string error) { Toast.Show(error); });
     }
 }

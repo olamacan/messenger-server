@@ -21,7 +21,11 @@ class Sheet : Form {
         Button close = new Button { Text = "×", Font = new Font("Segoe UI", 14f), Bounds = new Rectangle(W - 24, 6, 34, 34) };
         Ui.Flat(close, Ui.Back, Ui.Muted); close.Click += delegate { Close(); };
         top.Controls.Add(close);
-        Controls.Add(body); Controls.Add(top);
+        Panel host = new Panel { Dock = DockStyle.Fill };
+        body.Dock = DockStyle.None;
+        host.Controls.Add(body);
+        host.Resize += delegate { body.SetBounds(0, 0, host.Width + SystemInformation.VerticalScrollBarWidth, host.Height); };
+        Controls.Add(host); Controls.Add(top);
         KeyDown += delegate(object o, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
     }
 
@@ -49,6 +53,9 @@ class Sheet : Form {
 
     public void Person(Chat who, string sub) {
         Add(170).Paint += delegate(object o, PaintEventArgs e) {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (GraphicsPath band = Ui.Round(new Rectangle(10, 0, W - 20, 104), 28))
+            using (Brush wash = new LinearGradientBrush(new Rectangle(10, 0, W - 20, 104), Color.FromArgb(214, 76, 96), Color.FromArgb(132, 70, 190), 25f)) e.Graphics.FillPath(wash, band);
             Ui.Avatar(e.Graphics, who, new Rectangle(W / 2 - 46, 6, 92, 92));
             Text_(e.Graphics, who.Label, 13f, Ui.Ink, new Rectangle(0, 108, W, 28), StringAlignment.Center);
             Text_(e.Graphics, sub, 10f, Ui.Link, new Rectangle(0, 138, W, 24), StringAlignment.Center);
@@ -64,9 +71,9 @@ class Sheet : Form {
     public void Gap() { Add(10); }
 
     static readonly Dictionary<string, Color> Tiles = new Dictionary<string, Color> {
-        { "user", Color.FromArgb(52, 130, 220) }, { "star", Color.FromArgb(224, 150, 40) }, { "mac", Color.FromArgb(18, 150, 126) },
+        { "user", Color.FromArgb(230, 100, 80) }, { "star", Color.FromArgb(224, 150, 40) }, { "mac", Color.FromArgb(236, 100, 72) },
         { "gift", Color.FromArgb(214, 84, 122) }, { "block", Color.FromArgb(204, 76, 76) }, { "gear", Color.FromArgb(104, 122, 140) },
-        { "wall", Color.FromArgb(132, 100, 210) }
+        { "wall", Color.FromArgb(170, 70, 140) }
     };
 
     public void Row(string icon, string text, string right, Action action, string desc = null) {
@@ -74,13 +81,13 @@ class Sheet : Form {
         p.Margin = new Padding(0, 0, 0, 4); p.Cursor = Cursors.Hand;
         Image image = Icons.Draw(icon, Color.White);
         Color tile;
-        if (!Tiles.TryGetValue(icon, out tile)) tile = Color.FromArgb(40, 126, 160);
+        if (!Tiles.TryGetValue(icon, out tile)) tile = Color.FromArgb(176, 70, 110);
         bool over = false;
         p.Paint += delegate(object o, PaintEventArgs e) {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath card = Ui.Round(new Rectangle(10, 0, W - 20, p.Height - 1), 20))
-            using (Brush b = new SolidBrush(over ? Color.FromArgb(40, 58, 64) : Ui.Soft)) g.FillPath(b, card);
+            using (Brush b = new SolidBrush(over ? Color.FromArgb(55, 49, 120) : Ui.Soft)) g.FillPath(b, card);
             int y = p.Height / 2 - 16;
             using (GraphicsPath square = Ui.Round(new Rectangle(20, y, 32, 32), 14))
             using (Brush b = new SolidBrush(tile)) g.FillPath(b, square);
@@ -116,16 +123,7 @@ class Sheet : Form {
 
     // side = выезжает слева во всю высоту окна, иначе по центру
     public void Open(Form owner, bool side) {
-        Rectangle area = owner.RectangleToScreen(owner.ClientRectangle);
-        if (side) Bounds = new Rectangle(area.X, area.Y, Width, area.Height);
-        else {
-            Height = Math.Min(Height, area.Height);
-            Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
-        }
-        ShowDialog(owner);
-        Action next = chosen;
-        Dispose();
-        if (next != null) next();
+        Messenger.Embed(owner, this, delegate { if (chosen != null) chosen(); });
     }
 }
 
