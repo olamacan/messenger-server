@@ -14,6 +14,31 @@ const PREMIUM = { month: { days: 30, price: 1000 }, year: { days: 365, price: 70
 
 // Подарки и их цены в Mac. Цены проверяет сервер, поэтому подменить их из приложения нельзя.
 const GIFTS = {
+  clover: { name: 'Клевер', price: 100 },
+  candy: { name: 'Леденец', price: 120 },
+  donut: { name: 'Пончик', price: 150 },
+  balloon: { name: 'Шарик', price: 180 },
+  cookie: { name: 'Печенье', price: 220 },
+  icecream: { name: 'Мороженое', price: 350 },
+  fox: { name: 'Лисёнок', price: 450 },
+  frog: { name: 'Лягушонок', price: 600 },
+  cactus: { name: 'Кактус', price: 750 },
+  pumpkin: { name: 'Тыква', price: 900 },
+  guitar: { name: 'Гитара', price: 1100 },
+  gamepad: { name: 'Геймпад', price: 1300 },
+  backpack: { name: 'Рюкзак', price: 1800 },
+  ghost: { name: 'Призрак', price: 2000 },
+  octopus: { name: 'Осьминог', price: 2800 },
+  robot: { name: 'Робот', price: 3200 },
+  alien: { name: 'Пришелец', price: 3800 },
+  crystal: { name: 'Магический шар', price: 4500 },
+  mask: { name: 'Маска', price: 5500 },
+  lion: { name: 'Лев', price: 7000 },
+  car: { name: 'Гиперкар', price: 9000 },
+  saturn: { name: 'Планета', price: 11000 },
+  phoenix: { name: 'Феникс', price: 13000 },
+  skull: { name: 'Череп', price: 15000 },
+
   cat: { name: 'Котик', price: 200 },
   moon: { name: 'Луна', price: 800 },
   panda: { name: 'Панда', price: 1200 },
@@ -612,10 +637,13 @@ async function handle(q) {
     if (mine.balance < gift.price) return [402, 'Не хватает Mac: нужно ' + gift.price + ', у вас ' + mine.balance];
     if (theirs.pending.length >= 200) return [429, 'У получателя слишком много непрочитанных'];
     // подарок лежит вместе с кошельком и не пропадёт, если сервер уснёт до того, как получатель зайдёт
+    const minted = 'macans:minted:' + key, no = (Number(await load(minted)) || 0) + 1;
+    const supply = Math.round(2000000 / gift.price) * 10;
+    if (no > supply) return [409, 'Этот подарок раскуплен'];
     const message = { id: ++seq, from: info(me), text: 'Подарок: ' + gift.name, gift: key };
     const paid = changed(mine, -gift.price, 'Подарок «' + gift.name + '» для @' + to.user);
-    const received = [{ gift: key, from: me.user, name: me.name, time: Date.now(), paid: gift.price }, ...(theirs.gifts || [])].slice(0, 300);
-    await save([[walletKey(myHash), paid], [walletKey(toHash), { ...theirs, pending: [...theirs.pending, message], gifts: received }]]);
+    const received = [{ gift: key, from: me.user, name: me.name, time: Date.now(), paid: gift.price, no }, ...(theirs.gifts || [])].slice(0, 300);
+    await save([[minted, no], [walletKey(myHash), paid], [walletKey(toHash), { ...theirs, pending: [...theirs.pending, message], gifts: received }]]);
     await record(id, toId, { id: message.id, text: message.text, gift: key });
     push(toId, me.name, message.text);
     return [200, { balance: paid.balance, id: message.id }];
