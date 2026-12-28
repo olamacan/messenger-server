@@ -306,7 +306,7 @@ async function handle(q) {
     const view = r => ({ photo: r.photo || '', rid: r.rid, type: r.type, name: r.name, about: r.about, username: r.username, owner: r.owner, count: r.members.length });
     if (q.op === 'list') {
       const rooms = [];
-      for (const rid of mine) { const r = await load('macans:room:' + rid); if (r && r.members.includes(id)) rooms.push({ ...view(r), last: r.msgs.at(-1)?.text || '' }); }
+      for (const rid of mine) { const r = await load('macans:room:' + rid); if (r && r.members.includes(id)) rooms.push({ ...view(r), last: r.msgs.at(-1)?.text || '', time: r.msgs.at(-1)?.time || 0 }); }
       return [200, { rooms }];
     }
     const username = cut(q.username, 20).toLowerCase().replace('@', ''), name = cut(q.name, 40).trim();
