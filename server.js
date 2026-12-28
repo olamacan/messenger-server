@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const users = new Map();
 let seq = Date.now();
 const cut = (s, n) => String(s || '').slice(0, n);
-const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, hash: u.hash, premium: u.premium > Date.now(),
+const info = u => ({ user: u.user, name: u.name, about: u.about, city: u.city, birthday: u.birthday || '', hash: u.hash, premium: u.premium > Date.now(),
   badge: u.user.toLowerCase() === 'macans' ? '✔' : u.premium > Date.now() ? (u.look || {}).badge || '' : '', color: u.premium > Date.now() ? (u.look || {}).color || 0 : 0,
   seen: u.recent || (u.premium > Date.now() && (u.look || {}).hidden) ? 0 : u.seen,
   online: !u.recent && !(u.premium > Date.now() && (u.look || {}).hidden) && Date.now() - u.seen < 15000 });
@@ -293,14 +293,15 @@ async function handle(q) {
     if (!me && users.size >= 2000) return [503, 'Сервер заполнен'];
     const { premium = 0, look = {}, recent = false } = await wallet(hash);
     if (!me) users.set(id, me = { token, queue: [] });
-    if (q.keep === true) for (const k of ['name', 'about', 'city', 'photo', 'hash']) if (me[k] !== undefined) q[k] = me[k];
+    if (q.keep === true) for (const k of ['name', 'about', 'city', 'birthday', 'photo', 'hash']) if (me[k] !== undefined) q[k] = me[k];
     Object.assign(me, { user: cut(q.user, 20), name: cut(q.name, 30) || id, about: cut(q.about, 120), city: cut(q.city, 40),
       photo: cut(q.photo, 400000), hash: cut(q.hash, 40), premium, look, recent, seen: Date.now() });
     // профиль нужен на сервере, чтобы он вернулся при входе с другого компьютера
     const prev = await load(profileKey(id));
+    me.birthday = q.birthday === undefined ? prev?.birthday || '' : cut(q.birthday, 10);
     const stale = prev && me.hash && (prev.old || []).includes(me.hash);
-    if (stale) Object.assign(me, { name: prev.name, about: prev.about, city: prev.city, photo: prev.photo, hash: prev.hash });
-    const profile = { name: me.name, about: me.about, city: me.city, photo: me.photo, hash: me.hash,
+    if (stale) Object.assign(me, { name: prev.name, about: prev.about, city: prev.city, birthday: prev.birthday || '', photo: prev.photo, hash: prev.hash });
+    const profile = { name: me.name, about: me.about, city: me.city, birthday: me.birthday, photo: me.photo, hash: me.hash,
       old: stale ? prev.old : [...(prev?.old || []), prev?.hash].filter(h => h && h !== me.hash).slice(-30) };
     if (JSON.stringify(await load(profileKey(id))) !== JSON.stringify(profile)) await save([[profileKey(id), profile]]);
     return [200, {}];
@@ -604,6 +605,15 @@ async function handle(q) {
     const s = cut(q.q, 20).toLowerCase();
     if (s.length < 3) return [200, { users: [] }];
     return [200, { users: [...users].filter(([k]) => k !== id && k.startsWith(s)).slice(0, 10).map(([, u]) => info(u)) }];
+  }
+
+  if (q.action === 'card') {   // канал пользователя для его профиля
+    const owner = cut(q.to, 20).toLowerCase();
+    for (const rid of (await load(mineKey(owner))) || []) {
+      const r = await load('macans:room:' + rid);
+      if (r && r.type === 'channel' && r.owner === owner) return [200, { channel: { ...view(r), last: r.msgs.at(-1)?.text || '', time: r.msgs.at(-1)?.time || 0 } }];
+    }
+    return [200, {}];
   }
 
   const toId = cut(q.to, 20).toLowerCase(), to = users.get(toId);

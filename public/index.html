@@ -60,6 +60,7 @@ h2{font-weight:700}small{color:#9a9cb0}
 *{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}button:focus,a:focus{outline:none}button:active{transform:none;opacity:1}
 .grid button{position:relative;overflow:hidden}.ribbon{position:absolute;top:13px;right:-30px;width:110px;transform:rotate(45deg);background:#0006;font:600 10px/16px system-ui;text-align:center}
 .grid button.t0,.msg.t0{background:url(bg0.png) center/cover}.grid button.t1,.msg.t1{background:url(bg1.png) center/cover}.grid button.t2,.msg.t2{background:url(bg2.png) center/cover}.grid button small{color:#fff}
+.pacts{display:flex;justify-content:space-between}.pact{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px}.pact button{width:58px;height:58px;border-radius:50%;background:#1c1c1e;border:1px solid #333;padding:0;display:grid;place-items:center}.ptitle{display:flex;justify-content:space-between;color:#8e8e93;font-size:13px;margin:0 14px 6px}.row.pchan{background:#1c1c1e;border-radius:24px;border:0;padding:12px}.pline{display:block;padding:10px 0;overflow-wrap:anywhere}.pline small{font-size:13px}.link{color:#3e88f7}
 </style>
 <header></header><div class="err"></div><main></main><footer></footer><nav></nav><input type="file" hidden>
 <script>
@@ -91,7 +92,7 @@ const bytes=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0)),b64=a=>{let s='';for(
 function unpack(p){if(!p)return['',''];const a=bytes(p),n=a.length;if(String.fromCharCode(...a.slice(-4))!=='BNR1')return[p,''];const len=new DataView(a.buffer).getInt32(n-8,true);return[b64(a.slice(0,n-8-len)),b64(a.slice(n-8-len,n-8))]}
 function pack(p,b){if(!b)return p||'';const x=bytes(p||''),y=bytes(b),a=new Uint8Array(x.length+y.length+8);a.set(x);a.set(y,x.length);new DataView(a.buffer).setInt32(x.length+y.length,y.length,true);a.set([66,78,82,49],a.length-4);return b64(a)}
 const jpg=b=>'data:image/jpeg;base64,'+b;
-function chat(u){const id=u.user.toLowerCase(),c=S.chats[id]||={user:u.user,msgs:[],unread:0};for(const k of ['name','about','city','online','seen','badge','color','premium','hash'])if(k in u)c[k]=u[k];c.name||=u.user;
+function chat(u){const id=u.user.toLowerCase(),c=S.chats[id]||={user:u.user,msgs:[],unread:0};for(const k of ['name','about','city','online','seen','birthday','badge','color','premium','hash'])if(k in u)c[k]=u[k];c.name||=u.user;
 if(c.hash&&pics[id]?.hash!==c.hash&&'hash'in u){pics[id]={hash:c.hash};api('photo',{to:id}).then(a=>{[pics[id].a,pics[id].b]=unpack(a.photo)}).catch(()=>delete pics[id])}return c}
 function avatar(id,c){const p=pics[id]?.a;if(p)return img(jpg(p),'av');const d=el('span',(c.name||'?')[0].toUpperCase(),'av');d.style.background=PAL[id.length%7];return d}
 const title=c=>(c.alias||c.name)+(c.badge?' '+c.badge:'');
@@ -178,13 +179,25 @@ function menu(){const c=S.chats[open],act=(t,f)=>btn(t,()=>{f();save();show()});
 main.replaceChildren(act(c.pinned?'Открепить':'Закрепить',()=>c.pinned=!c.pinned),act(c.archived?'Из архива':'В архив',()=>c.archived=!c.archived),act(c.muted?'Включить звук':'Выключить звук',()=>c.muted=!c.muted),act('Переименовать',()=>c.alias=prompt('Новое имя',c.alias||c.name)||''),act(c.blocked?'Разблокировать':'Заблокировать',()=>c.blocked=!c.blocked),act('Очистить историю',()=>{if(confirm('Очистить?'))c.msgs=[]}),act('Удалить чат',()=>{if(confirm('Удалить?')){delete S.chats[open];open=null}}),act('Назад',()=>{}))}
 function giftShop(){const g=el('div',null,'grid');for(const [k,p] of Object.entries(GIFTS)){const b=btn('',async()=>{if(!confirm('Подарить за '+p+' Mac?'))return;const r=await api('gift',{to:open,gift:k});info.balance=r.balance;S.chats[open].msgs.push({id:r.id,text:'Вы отправили подарок',gift:k,mine:true,time:Date.now()});save();draw()});b.className=rare(p);b.append(ribbon(k),gift(k),el('b',p+' Mac'));g.append(b)}main.replaceChildren(g,btn('Назад',draw))}
 async function gifts(user,mine){const g=el('div',null,'grid');for(const x of (await api('gifts',{to:user})).gifts){const b=btn('',async()=>{if(mine&&confirm('Продать за '+x.sell+' Mac?')){info.balance=(await api('sell',{gift:x.gift,time:x.time})).balance;b.remove()}});b.className=rare(GIFTS[x.gift]);b.append(ribbon(x.gift,x.no),gift(x.gift),el('small','от '+x.name));if(mine)b.append(el('b','Продать '+x.sell));g.append(b)}return g}
-async function profile(id){const c=S.chats[id],p=pics[id];sub('Профиль');main.replaceChildren(...(p?.b?[zoom(img(jpg(p.b),'banner'))]:[]),zoom(avatar(id,c)),btn('Добавить в контакты',()=>{c.contact=1;save();err.textContent='Сохранено'}),el('b',title(c)),el('small','@'+c.user+' · '+(c.city||'')),el('div',c.about),el('small',seenText(c),'center'));main.append(await gifts(id))}
-function me(){const n=field('Имя',S.name),a=field('О себе',S.about),c=field('Город',S.city);
-const put=async()=>{Object.assign(S,{name:n.value.trim()||S.user,about:a.value,city:c.value});S.hash=String(Date.now());await api('profile',{name:S.name,about:S.about,city:S.city,photo:pack(S.photo,S.banner),hash:S.hash});save()};
+const born=d=>d?new Date(d+'T12:00').toLocaleDateString(lang,{day:'numeric',month:'long'}):'';
+const PI={call:svg('<path d="M5 3h4l2 5-3 2a12 12 0 006 6l2-3 5 2v4c0 1-1 2-2 2C10 21 3 14 3 5c0-1 1-2 2-2z"/>'),video:svg('<rect x="2" y="6" width="13" height="12" rx="3" fill="currentColor"/><path d="M16 11l6-4v10l-6-4z" fill="currentColor"/>'),bell:svg('<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4"/>'),off:svg('<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4M4 3l16 18"/>'),search:svg('<circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/>'),more:svg('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>')};
+function profile(id){const c=S.chats[id],p=pics[id];sub('');head.replaceChildren(btn('‹',show));
+const act=(ic,label,fn)=>{const d=el('div',null,'pact'),b=btn('',fn);b.innerHTML=PI[ic];d.append(b,el('span',label));return d};
+const acts=el('div',null,'pacts');acts.append(act('call','звонок',()=>call(id,false)),act('video','видео',()=>call(id,true)),act(c.muted?'off':'bell','звук',()=>{c.muted=!c.muted;save();profile(id)}),act('search','поиск',()=>{const q=(prompt('Поиск в чате','')||'').toLowerCase();if(!q)return;draw();show();for(const m of [...main.children])m.hidden=!m.textContent.toLowerCase().includes(q)}),act('more','ещё',menu));
+const line=(label,value,cls)=>{const d=el('div',null,'pline');d.append(el('small',label),el('span',value,cls));return d};
+const user=line('имя пользователя','@'+c.user,'link');user.onclick=()=>navigator.clipboard?.writeText('@'+c.user).then(()=>err.textContent='Скопировано');
+const channel=el('div'),lines=[user];if(c.birthday)lines.push(line('день рождения',born(c.birthday)));if(c.about)lines.push(line('о себе',c.about));if(c.city)lines.push(line('город',c.city));
+main.replaceChildren(...(p?.b?[zoom(img(jpg(p.b),'banner'))]:[]),zoom(avatar(id,c)),el('h2',title(c),'center'),el('small',seenText(c),'center'),acts,channel,card(...lines));
+main.firstChild.style.alignSelf='center';main.querySelector('.av').classList.add('big');
+if(!c.contact)main.append(btn('Добавить в контакты',()=>{c.contact=1;save();profile(id)}));
+api('card',{to:id}).then(({channel:r})=>{if(!r||!channel.isConnected)return;const top=el('div',null,'ptitle');top.append(el('span','КАНАЛ'),el('span',r.count+' подписчиков'));const row=roomRow(r);row.classList.add('pchan');row.onclick=async()=>{try{await api('room',{op:'join',username:r.username});ROOMS.at=0;await room(r.rid)}catch(e){err.textContent=e.message}};channel.append(top,row)}).catch(()=>{});
+gifts(id).then(g=>{if(channel.isConnected)main.append(g)}).catch(e=>err.textContent=e.message)}
+function me(){const n=field('Имя',S.name),a=field('О себе',S.about),c=field('Город',S.city),bd=field('День рождения',S.birthday);bd.type='date';
+const put=async()=>{Object.assign(S,{name:n.value.trim()||S.user,about:a.value,city:c.value,birthday:bd.value});S.hash=String(Date.now());await api('profile',{name:S.name,about:S.about,city:S.city,birthday:S.birthday,photo:pack(S.photo,S.banner),hash:S.hash});save()};
 const change=async(key,w,h)=>{S[key]=await shrink(await pick('image/*'),w,h,key==='photo'?200000:90000);await put();me()};
 const link=btn('Изменить фотографию',()=>change('photo',640,640));link.style.cssText='background:none;color:#3e88f7';
 sub('',show,btn('✓',async()=>{await put();show()}));
-main.replaceChildren(face(),link,card(n,c),card(a),...(S.banner?[img(jpg(S.banner),'banner')]:[]),
+main.replaceChildren(face(),link,card(n,c),card(a),el('small','День рождения'),card(bd),...(S.banner?[img(jpg(S.banner),'banner')]:[]),
 card(item('@','#7d6cf0','Имя пользователя',()=>{},'@'+S.user),item('🔑','#f7a30a',S.hasPass?'Сменить пароль':'Пароль',password),item('🖼','#40b8e8','Сменить баннер',()=>change('banner',960,320))))}
 function password(){const o=field('Текущий пароль (если уже есть)'),p=field('Новый пароль (от 6 символов)'),r=field('Повторите пароль');o.type=p.type=r.type='password';
 sub('Пароль',me);main.replaceChildren(card(o,p,r),btn('Сохранить',async()=>{if(p.value.length<6)throw Error('Пароль: минимум 6 символов');if(p.value!==r.value)throw Error('Пароли не совпадают');await api('password',{old:o.value,password:p.value});S.hasPass=true;save();me();err.textContent='Пароль сохранён'}))}
@@ -276,7 +289,7 @@ async function sync(){if(!S||busy)return;busy=true;try{
 if(!reg){await api('profile',{keep:true,name:S.name,about:S.about,city:S.city,photo:pack(S.photo,S.banner),hash:S.hash});reg=true}
 const my=S.user.toLowerCase(),a=await api('sync',{ack:S.ack,watch:[my,...Object.keys(S.chats).filter(k=>k!=='*')]});info=a;
 for(const u of a.users){if(u.user.toLowerCase()!==my){chat(u);continue}
-if(u.hash&&u.hash!==S.hash){const p=await api('photo',{to:my});[S.photo,S.banner]=unpack(p.photo)}Object.assign(S,{name:u.name,about:u.about,city:u.city,hash:u.hash});save()}
+if(u.hash&&u.hash!==S.hash){const p=await api('photo',{to:my});[S.photo,S.banner]=unpack(p.photo)}Object.assign(S,{name:u.name,about:u.about,city:u.city,birthday:u.birthday,hash:u.hash});save()}
 let got=false;for(const m of a.messages){if(m.id<=S.ack)continue;S.ack=m.id;const id=m.from.user.toLowerCase(),c=chat(m.from);if(c.blocked||c.msgs.some(x=>x.id===m.id))continue;c.added=1;c.msgs.push({id:m.id,text:m.text,media:m.media,kind:m.kind,gift:m.gift,time:Date.now()});if(open!==id)c.unread++;if(!c.muted){navigator.vibrate?.(150);if(document.hidden&&window.Notification?.permission==='granted')navigator.serviceWorker?.ready.then(w=>w.showNotification(title(c),{body:m.text.slice(0,100),icon:'icon192.png',tag:id}))}got=true}
 const h=await api('history',{since:S.hsince||0,visible:!document.hidden});let top=S.hsince||0;
 for(const x of h.chats){const id=x.peer.user.toLowerCase(),c=chat(x.peer);for(const m of x.msgs){top=Math.max(top,m.id);if(c.blocked||c.msgs.some(y=>y.id===m.id))continue;const mine=m.from===my;c.added=1;c.msgs.push({id:m.id,text:m.gift&&mine?'Вы отправили подарок':m.text,gift:m.gift,media:m.media,kind:m.kind,mine,time:m.time});if(!mine&&open!==id&&S.hsince)c.unread++;got=true}c.msgs.sort((a,b)=>a.time-b.time)}S.hsince=top;
