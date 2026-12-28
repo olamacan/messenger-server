@@ -324,7 +324,8 @@ class ProfilePanel : Panel {
     public Button Password = new Button { Text = "Создать пароль", Bounds = new Rectangle(20, 714, 360, 40) };
     public TextBox NameBox, UserBox, AboutBox, CityBox, ServerBox;
     public byte[] Photo, Banner;
-    bool canEdit, online;
+    bool canEdit, online, own;
+    public Button Edit = new Button { Text = "Изменить профиль", Bounds = new Rectangle(20, 312, 360, 40) };
     public GiftGrid Gifts = new GiftGrid { Left = 20 };
 
     Pane card = new Pane { Size = new Size(400, 790) };
@@ -344,7 +345,7 @@ class ProfilePanel : Panel {
         card.BackColor = Color.Transparent;
         hero.Paint += DrawHero;
         info.Paint += DrawInfo;
-        card.Controls.AddRange(new Control[] { Back, hero, info, Gifts, Pick, Drop, PickBanner, DropBanner, Save, Password });
+        card.Controls.AddRange(new Control[] { Back, hero, info, Gifts, Edit, Pick, Drop, PickBanner, DropBanner, Save, Password });
         // по баннеру и аватарке тоже можно нажать
         hero.MouseClick += delegate(object o, MouseEventArgs e) {
             if (!canEdit) return;
@@ -434,12 +435,12 @@ class ProfilePanel : Panel {
 
     public void SetBanner(byte[] data, Image image) { Banner = data; person.Banner = image; hero.Invalidate(); }
 
-    public void Fill(string name, string user, string bio, Image photo, Image banner, string status, bool editable) {
+    public void Fill(string name, string user, string bio, Image photo, Image banner, string status, bool editable, bool mine = false) {
         AutoScrollPosition = new Point(0, 0);
         string[] parts = (bio + "\n").Split('\n');
         NameBox.Text = name; UserBox.Text = user; AboutBox.Text = parts[0]; CityBox.Text = parts[1];
         person.Name = name == "" ? "?" : name; person.Photo = photo; person.Banner = banner;
-        canEdit = editable; online = !editable && status.StartsWith("в сети");
+        canEdit = editable; own = mine; online = !editable && status.StartsWith("в сети");
         subtitle = editable ? (user == "" ? "заполните профиль" : "@" + user) : status;
 
         rows.Clear();
@@ -455,6 +456,7 @@ class ProfilePanel : Panel {
         ServerBox.Parent.Visible = false;   // адрес сервера пользователям не показывается
         Pick.Visible = Drop.Visible = PickBanner.Visible = DropBanner.Visible = Save.Visible = Password.Visible = editable;
         info.Visible = !editable;
+        Edit.Visible = own && !editable;
         Gifts.Wait("Загрузка…");
         PlaceGifts();
         hero.Invalidate(); info.Invalidate();
@@ -462,7 +464,8 @@ class ProfilePanel : Panel {
 
     // подарки стоят под анкетой, а в своём профиле под кнопкой «Сохранить»
     public void PlaceGifts() {
-        Gifts.Top = canEdit ? 770 : info.Bottom + 12;
+        Edit.Top = info.Bottom + 12;
+        Gifts.Top = canEdit ? 770 : (own ? Edit.Bottom : info.Bottom) + 12;
         card.Height = Gifts.Bottom + 20;
         Center();
     }
@@ -519,12 +522,38 @@ class DarkRenderer : ToolStripProfessionalRenderer {
 
 // значки меню рисуются линиями, без файлов картинок
 static class Icons {
-    public static Image Draw(string kind, Color color) {
-        Bitmap b = new Bitmap(22, 22);
+    public static Image Draw(string kind, Color color) { return Draw(kind, color, 1); }
+
+    public static Image Draw(string kind, Color color, int scale) {
+        Bitmap b = new Bitmap(22 * scale, 22 * scale);
         using (Graphics g = Graphics.FromImage(b))
         using (Pen p = new Pen(color, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) {
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.ScaleTransform(scale, scale);
             switch (kind) {
+                case "recent":
+                    g.DrawEllipse(p, 3, 3, 16, 16);
+                    g.DrawLines(p, new Point[] { new Point(11, 7), new Point(11, 11), new Point(14, 13) });
+                    break;
+                case "exact":
+                    g.DrawBezier(p, 2, 11, 6, 3, 16, 3, 20, 11); g.DrawBezier(p, 2, 11, 6, 19, 16, 19, 20, 11);
+                    g.DrawEllipse(p, 8, 8, 6, 6);
+                    break;
+                case "help":
+                    g.DrawEllipse(p, 3, 3, 16, 16);
+                    g.DrawBezier(p, 8, 9, 8, 5, 14, 5, 14, 9); g.DrawBezier(p, 14, 9, 14, 11, 11, 11, 11, 13);
+                    g.DrawLine(p, 11f, 15.8f, 11f, 16f);
+                    break;
+                case "daily":
+                    g.DrawRectangle(p, 3, 5, 16, 14); g.DrawLine(p, 3, 9, 19, 9);
+                    g.DrawLine(p, 7, 3, 7, 6); g.DrawLine(p, 15, 3, 15, 6);
+                    g.DrawLines(p, new Point[] { new Point(8, 14), new Point(10, 16), new Point(14, 12) });
+                    break;
+                case "logout":
+                    g.DrawLines(p, new Point[] { new Point(10, 4), new Point(4, 4), new Point(4, 18), new Point(10, 18) });
+                    g.DrawLine(p, 9, 11, 19, 11);
+                    g.DrawLines(p, new Point[] { new Point(15, 7), new Point(19, 11), new Point(15, 15) });
+                    break;
                 case "chats":
                     g.DrawArc(p, 3, 3, 16, 15, 140, 330);
                     g.DrawLines(p, new Point[] { new Point(5, 15), new Point(3, 19), new Point(9, 18) });
@@ -790,6 +819,7 @@ partial class Messenger : Form {
         view.React += React;
         view.MessageMenu += ShowMessageMenu;
         profile.Back.Click += delegate { CloseProfile(); };
+        profile.Edit.Click += delegate { EditMine(); };
         profile.Save.Click += delegate { SaveProfile(); };
         profile.Password.Click += delegate { SetPassword(); };
         Ui.Flat(profile.Password, Ui.Soft, Ui.Link);
@@ -814,11 +844,12 @@ partial class Messenger : Form {
         header.Click += delegate { ShowProfile(view.Chat); };
         header.Cursor = Cursors.Hand;
         Ui.Flat(profile.Save, Ui.Accent, Color.White);
+        Ui.Flat(profile.Edit, Ui.Accent, Color.White);
         foreach (Button b in new Button[] { profile.Back, profile.Pick, profile.Drop, profile.PickBanner, profile.DropBanner }) Ui.Flat(b, Ui.Soft, Ui.Link);
         left.Controls.Add(list); left.Controls.Add(BuildRoomsBar()); left.Controls.Add(banner); left.Controls.Add(BuildArchiveRow()); left.Controls.Add(top); left.Controls.Add(BuildGrip());
         Controls.Add(right); Controls.Add(left);
 
-        foreach (Button b in new Button[] { profile.Back, profile.Pick, profile.Drop, profile.PickBanner, profile.DropBanner, profile.Save }) Rounded(b, 18);
+        foreach (Button b in new Button[] { profile.Back, profile.Pick, profile.Drop, profile.PickBanner, profile.DropBanner, profile.Save, profile.Edit }) Rounded(b, 18);
         if (myBanner != null) saved.Banner = ToImage(myBanner);
         RefreshMe();
         chats.Add(saved); LoadHistory(); Filter();
@@ -1557,8 +1588,14 @@ partial class Messenger : Form {
         return button;
     }
 
-    void ShowMine() {
-        profile.Fill(myName, myUser, myBio, myPhoto == null ? null : ToImage(myPhoto), myBanner == null ? null : ToImage(myBanner), "", true);
+    // свой профиль выглядит как у других; поля открываются кнопкой «Изменить профиль»
+    void ShowMine() { ShowMine(myUser == ""); }
+
+    void EditMine() { ShowMine(true); }
+
+    void ShowMine(bool edit) {
+        string status = (registered ? "в сети" : "нет связи") + (PremiumActive ? " · ★ premium" : "");
+        profile.Fill(myName, myUser, myBio, myPhoto == null ? null : ToImage(myPhoto), myBanner == null ? null : ToImage(myBanner), edit ? "" : status, edit, true);
         profile.ServerBox.Text = server;
         profile.UserBox.ReadOnly = true;
         profile.Password.Text = File.Exists(AuthPath) ? "Сменить пароль" : "Создать пароль";
@@ -1569,7 +1606,7 @@ partial class Messenger : Form {
         bool first = myUser == "";
         profile.Back.Visible = !first; left.Enabled = !first;
         if (first) ShowPanel(profile); else FloatProfile();
-        AcceptButton = profile.Save;
+        AcceptButton = edit ? profile.Save : null;
     }
 
     void ShowProfile(Chat c) {
@@ -1605,8 +1642,8 @@ partial class Messenger : Form {
     void ShowCard() {
         Sheet s = new Sheet("Мой профиль");
         s.Person(Self(), registered ? "в сети" : "нет связи");
-        s.Row("wall", "Установить фото", "", delegate { ShowMine(); profile.Pick.PerformClick(); });
-        s.Row("rename", "Изменить", "", ShowMine);
+        s.Row("wall", "Установить фото", "", delegate { EditMine(); profile.Pick.PerformClick(); });
+        s.Row("rename", "Изменить", "", EditMine);
         s.Gap();
         s.Row("chats", "Имя пользователя", "@" + myUser, ShowMine);
         s.Row("gift", "Мои подарки", "", ShowMine);
@@ -1618,12 +1655,12 @@ partial class Messenger : Form {
         s.Person(Self(), "@" + myUser);
         s.Gap();
         s.Row("wall", "Фон чатов", "", ShowWallMenu);
-        s.Row("user", "Был(а) в сети: недавно", "", delegate { SetRecent(true); });
-        s.Row("user", "Был(а) в сети: точно", "", delegate { SetRecent(false); });
-        s.Row("chats", "Поддержка", "", OpenSupport);
+        s.Row("recent", "Был(а) в сети: недавно", "", delegate { SetRecent(true); });
+        s.Row("exact", "Был(а) в сети: точно", "", delegate { SetRecent(false); });
+        s.Row("help", "Поддержка", "", OpenSupport);
         s.Row("mac", "Купить Mac", "", BuyMac);
-        s.Row("gift", "Ежедневный бонус +50 Mac", "", DailyBonus);
-        s.Row("user", "Выйти из аккаунта", "", Logout);
+        s.Row("daily", "Ежедневный бонус +50 Mac", "", DailyBonus);
+        s.Row("logout", "Выйти из аккаунта", "", Logout);
         s.Gap();
         s.Row("gift", "Отправить подарок", "", delegate {
             if (view.Chat == null || view.Chat == saved || view.Chat.Rid != null) Toast.Show("Сначала откройте чат с другом.");

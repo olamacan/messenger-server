@@ -70,28 +70,42 @@ class Sheet : Form {
 
     public void Gap() { Add(10); }
 
-    static readonly Dictionary<string, Color> Tiles = new Dictionary<string, Color> {
-        { "user", Color.FromArgb(230, 100, 80) }, { "star", Color.FromArgb(224, 150, 40) }, { "mac", Color.FromArgb(236, 100, 72) },
-        { "gift", Color.FromArgb(214, 84, 122) }, { "block", Color.FromArgb(204, 76, 76) }, { "gear", Color.FromArgb(104, 122, 140) },
-        { "wall", Color.FromArgb(170, 70, 140) }
+    // цвета плиток под значками: верх и низ перехода
+    static readonly Dictionary<string, Color[]> Tiles = new Dictionary<string, Color[]> {
+        { "user", new Color[] { Color.FromArgb(92, 170, 255), Color.FromArgb(64, 104, 232) } },
+        { "star", new Color[] { Color.FromArgb(255, 200, 70), Color.FromArgb(240, 140, 30) } },
+        { "mac", new Color[] { Color.FromArgb(255, 160, 80), Color.FromArgb(236, 82, 82) } },
+        { "gift", new Color[] { Color.FromArgb(255, 110, 160), Color.FromArgb(196, 70, 200) } },
+        { "block", new Color[] { Color.FromArgb(244, 100, 100), Color.FromArgb(190, 50, 80) } },
+        { "gear", new Color[] { Color.FromArgb(140, 160, 180), Color.FromArgb(84, 100, 126) } },
+        { "wall", new Color[] { Color.FromArgb(190, 120, 255), Color.FromArgb(122, 76, 224) } },
+        { "recent", new Color[] { Color.FromArgb(80, 200, 240), Color.FromArgb(40, 130, 210) } },
+        { "exact", new Color[] { Color.FromArgb(60, 214, 180), Color.FromArgb(30, 150, 150) } },
+        { "help", new Color[] { Color.FromArgb(130, 140, 255), Color.FromArgb(92, 80, 220) } },
+        { "daily", new Color[] { Color.FromArgb(100, 214, 110), Color.FromArgb(34, 160, 100) } },
+        { "logout", new Color[] { Color.FromArgb(255, 110, 100), Color.FromArgb(208, 48, 72) } },
+        { "chats", new Color[] { Color.FromArgb(90, 190, 255), Color.FromArgb(100, 100, 240) } },
+        { "rename", new Color[] { Color.FromArgb(255, 176, 90), Color.FromArgb(232, 110, 60) } }
     };
 
     public void Row(string icon, string text, string right, Action action, string desc = null) {
         Pane p = Add(desc == null ? 46 : 62);
         p.Margin = new Padding(0, 0, 0, 4); p.Cursor = Cursors.Hand;
-        Image image = Icons.Draw(icon, Color.White);
-        Color tile;
-        if (!Tiles.TryGetValue(icon, out tile)) tile = Color.FromArgb(176, 70, 110);
+        Image image = Icons.Draw(icon, Color.White, 3);
+        Color[] tile;
+        if (!Tiles.TryGetValue(icon, out tile)) tile = new Color[] { Color.FromArgb(232, 100, 150), Color.FromArgb(150, 70, 190) };
         bool over = false;
         p.Paint += delegate(object o, PaintEventArgs e) {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath card = Ui.Round(new Rectangle(10, 0, W - 20, p.Height - 1), 20))
             using (Brush b = new SolidBrush(over ? Color.FromArgb(55, 49, 120) : Ui.Soft)) g.FillPath(b, card);
-            int y = p.Height / 2 - 16;
-            using (GraphicsPath square = Ui.Round(new Rectangle(20, y, 32, 32), 14))
-            using (Brush b = new SolidBrush(tile)) g.FillPath(b, square);
-            g.DrawImage(image, 25, y + 5, 22, 22);
+            int y = p.Height / 2 - 17;
+            Rectangle box = new Rectangle(20, y, 34, 34);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            using (GraphicsPath square = Ui.Round(box, 22))
+            using (Brush b = new LinearGradientBrush(box, tile[0], tile[1], 60f)) g.FillPath(b, square);
+            g.DrawImage(image, 27, y + 7, 20, 20);
             Text_(g, text, 10.5f, Ui.Ink, new Rectangle(62, desc == null ? 13 : 10, W - 90, 22), StringAlignment.Near);
             if (desc != null) Text_(g, desc, 8.5f, Ui.Muted, new Rectangle(62, 34, W - 90, 20), StringAlignment.Near);
             Text_(g, right == "" ? "›" : right, 10.5f, Ui.Link, new Rectangle(W - 150, desc == null ? 13 : 10, 128, 22), StringAlignment.Far);
