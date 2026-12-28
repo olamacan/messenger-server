@@ -183,16 +183,17 @@ media.ontimeupdate=()=>{time.textContent=mmss(Math.floor(media.currentTime));con
 box.onclick=async e=>{e.stopPropagation();try{p||=blobURL(m.media);const url=await p;if(!media.src)media.src=url;media.paused?await media.play():media.pause()}catch(x){p=null;err.textContent='Не удалось воспроизвести, нажмите ещё раз'}};
 players.set(m.media,box);return box}
 // камера для входа на компьютере по QR
-async function scanQR(){const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});let done=false;
-const o=el('div',null,'view'),v=el('video',null,'scan');v.muted=true;v.setAttribute('playsinline','');v.srcObject=stream;
+async function scanQR(){let stream;try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}})}catch{await qrLogin(prompt('Нет доступа к камере. Код с экрана компьютера',''));return}let done=false;
+const o=el('div',null,'view'),v=el('video',null,'scan'),hint=el('small','');v.muted=true;v.setAttribute('playsinline','');v.srcObject=stream;
 const close=()=>{done=true;stream.getTracks().forEach(t=>t.stop());o.remove()};
-o.append(el('b','Наведите камеру на QR-код'),v,btn('Ввести код вручную',()=>{close();return qrLogin(prompt('Код с экрана компьютера',''))}),btn('Отмена',close));document.body.append(o);await v.play();
-const det=window.BarcodeDetector&&new BarcodeDetector({formats:['qr_code']});
-if(!det&&!window.jsQR)await new Promise((ok,no)=>{const s=el('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';s.onload=ok;s.onerror=()=>no(Error('Сканер не загрузился, введите код вручную'));document.head.append(s)});
+o.append(el('b','Наведите камеру на QR-код'),v,hint,btn('Ввести код вручную',()=>{close();return qrLogin(prompt('Код с экрана компьютера',''))}),btn('Отмена',close));document.body.append(o);await v.play().catch(()=>{});
+let det=null;try{if(window.BarcodeDetector)det=new BarcodeDetector({formats:['qr_code']})}catch{}
+if(!window.jsQR){const s=el('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';s.onerror=()=>{s.remove();if(!det)hint.textContent=tr('Сканер не загрузился, введите код вручную')};document.head.append(s)}
 const cv=el('canvas'),g=cv.getContext('2d',{willReadFrequently:true});
 while(!done){await new Promise(ok=>setTimeout(ok,250));if(done||!v.videoWidth)continue;let text;
-if(det)text=(await det.detect(v))[0]?.rawValue;else{cv.width=v.videoWidth;cv.height=v.videoHeight;g.drawImage(v,0,0);text=jsQR(g.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height)?.data}
-if(text){close();let code=text;try{code=new URL(text).searchParams.get('qr')||text}catch{}await qrLogin(code)}}}
+if(det)try{text=(await det.detect(v))[0]?.rawValue}catch{det=null}
+if(!text&&window.jsQR){cv.width=v.videoWidth;cv.height=v.videoHeight;g.drawImage(v,0,0);text=jsQR(g.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height)?.data}
+if(text&&!done){close();let code=text;try{code=new URL(text).searchParams.get('qr')||text}catch{}await qrLogin(code)}}}
 function status(){const b=head.querySelector('b');if(open&&b&&open!=='*'){const c=S.chats[open];b.textContent=title(c);b.append(el('small',(info.typing||[]).includes(open)?'печатает…':seenText(c)))}}
 const seenText=c=>tr(c.online?'в сети':c.seen?'был(а) в сети':'был(а) недавно')+(!c.online&&c.seen?' '+new Date(c.seen).toLocaleString(lang,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'')
 function react(m){const bar=el('div');for(const e of ['👍','❤️','😂','🔥','😮','😢']){const b=btn(e,async()=>{const v=m.my===e?'':e;if(open!=='*')await api('react',{to:open,mid:m.id,emoji:v});m.my=v;save();draw()});b.style.cssText='background:#252154;padding:6px 10px';bar.append(b)}return bar}
