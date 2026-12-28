@@ -398,7 +398,25 @@ async function handle(q) {
       const msgs = ((await load(chatKey(id, peer))) || []).filter(m => m.id > since);
       if (msgs.length) chats.push({ peer: users.has(peer) ? info(users.get(peer)) : { user: peer }, msgs });
     }
-    return [200, { chats }];
+    return [200, { chats, changes: ((await load('macans:changes:' + id)) || []).filter(x => x.n > (Number(q.changes) || 0)) }];
+  }
+  if (q.action === 'edit') {   // изменить или удалить своё сообщение у обоих
+    const peer = cut(q.to, 20).toLowerCase(), mid = Number(q.mid), text = cut(q.text, 4000).trim(), del = q.del === true;
+    const msgs = (await load(chatKey(id, peer))) || [], old = msgs.find(m => m.id === mid && m.from === id);
+    if (!old || (!del && !text)) return [400, 'Это сообщение нельзя изменить'];
+    const entries = [[chatKey(id, peer), del ? msgs.filter(m => m !== old) : msgs.map(m => m === old ? { ...m, text, edited: true } : m)]];
+    for (const [x, y] of [[id, peer], [peer, id]])
+      entries.push(['macans:changes:' + x, [...((await load('macans:changes:' + x)) || []), { n: ++seq, peer: y, mid, del, text: del ? '' : text }].slice(-200)]);
+    await save(entries);
+    for (const u of [users.get(peer), me]) if (u && del) u.queue = u.queue.filter(m => m.id !== mid);
+    return [200, {}];
+  }
+  if (q.action === 'daily') {
+    const w = await wallet(myHash), today = new Date().toISOString().slice(0, 10);
+    if (w.daily === today) return [429, 'Бонус за сегодня уже получен'];
+    const next = changed({ ...w, daily: today }, 50, 'Ежедневный бонус');
+    await save([[walletKey(myHash), next]]);
+    return [200, { balance: next.balance }];
   }
   if (q.action === 'pushkey') return [200, { key: (await vapid()).pub }];
   if (q.action === 'subscribe') {
@@ -616,7 +634,10 @@ async function handle(q) {
     return [200, {}];
   }
 
-  const toId = cut(q.to, 20).toLowerCase(), to = users.get(toId);
+  const toId = cut(q.to, 20).toLowerCase();
+  let to = users.get(toId);
+  // получатель ещё не заходил после перезапуска сервера: сообщение всё равно сохранится в истории
+  if (!to && q.action === 'send' && await load(ownerKey(toId))) to = { name: toId, queue: [] };
   if (!to) return [404, 'Пользователь не найден'];
   if ((q.action === 'send' || q.action === 'gift') && (await wallet(myHash)).banned) return [403, 'Вы заблокированы администратором'];
   if (q.action === 'photo') return [200, { photo: to.photo }];
