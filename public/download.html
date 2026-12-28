@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Скачать macans для Windows</title>
+<title>Скачать macans</title>
 <link rel="icon" href="icon192.png">
 <style>
 :root{--blue:#2435e8;--deep:#111a7a;--lemon:#ffe03d;--coral:#ff5a4e;--white:#fff;--ink:#0d1140}
@@ -53,6 +53,13 @@ dd{max-width:52ch}
 footer{padding-top:64px;padding-bottom:72px;text-align:center}
 footer p{font-size:26px;font-weight:800;margin-bottom:26px}
 
+.btns{display:flex;flex-wrap:wrap;gap:22px}
+footer .btns{justify-content:center}
+.btn.alt{background:var(--white)}
+.meta a,.iphone a{color:var(--white)}
+.iphone{padding-top:64px}
+.iphone h2{font-size:34px;line-height:1.15;margin-bottom:18px}
+.iphone ol{padding-left:24px;margin-bottom:14px;font-size:21px}
 @media (max-width:880px){
   .hero{grid-template-columns:1fr;gap:56px;padding-bottom:72px}
   .phone{transform:none;width:100%;max-width:420px;margin:0 auto;height:560px}
@@ -63,7 +70,6 @@ footer p{font-size:26px;font-weight:800;margin-bottom:26px}
 
 <header class="wrap">
   <span class="logo"><img src="icon192.png" alt="">macans</span>
-  <a href="/">Открыть в браузере</a>
 </header>
 
 <main>
@@ -71,8 +77,8 @@ footer p{font-size:26px;font-weight:800;margin-bottom:26px}
   <div>
     <h1>Чат, где подарки шевелятся</h1>
     <p class="lead">Переписывайтесь, смотрите истории и дарите друзьям живые подарки.</p>
-    <a class="btn" href="macans.exe" download="macans.exe">Скачать для Windows</a>
-    <p class="meta">Для Windows 10 и 11, около 5 МБ</p>
+    <div class="btns"><a class="btn" href="macans.apk" download="macans.apk">Скачать для Android</a><a class="btn alt" href="macans.exe" download="macans.exe">Скачать для Windows</a></div>
+    <p class="meta">Android 7 и новее, Windows 10 и 11. <a href="#iphone">У меня iPhone</a></p>
   </div>
   <div class="phone">
     <div class="top"><span class="ava">А</span><span><b>Аня</b><small>пример переписки</small></span></div>
@@ -101,9 +107,19 @@ footer p{font-size:26px;font-weight:800;margin-bottom:26px}
   </div>
 </section>
 
+<section class="iphone wrap" id="iphone">
+  <h2>Как поставить на iPhone</h2>
+  <ol>
+    <li>Откройте <a href="/">macans</a> в Safari.</li>
+    <li>Нажмите кнопку «Поделиться».</li>
+    <li>Выберите «На экран „Домой“».</li>
+  </ol>
+  <p>Значок macans появится на экране, и приложение будет открываться без адресной строки.</p>
+</section>
+
 <footer class="wrap">
   <p>Осталось придумать себе @username</p>
-  <a class="btn" href="macans.exe" download="macans.exe">Скачать для Windows</a>
+  <div class="btns"><a class="btn" href="macans.apk" download="macans.apk">Скачать для Android</a><a class="btn alt" href="macans.exe" download="macans.exe">Скачать для Windows</a></div>
 </footer>
 </main>
 

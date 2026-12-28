@@ -687,7 +687,7 @@ let queue = Promise.resolve();
 const inTurn = job => { const result = queue.then(job); queue = result.catch(() => {}); return result; };
 
 // телефонная версия: файлы из папки public
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.apk': 'application/vnd.android.package-archive' };
 function serveWeb(req, res) {
   const url = req.url.split('?')[0];
   const name = url === '/' ? 'index.html' : path.basename(url);
@@ -695,7 +695,7 @@ function serveWeb(req, res) {
     if (err) return res.end('MESSENGER OK');
     res.writeHead(200, { 'Strict-Transport-Security': 'max-age=31536000', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'",
-      ...(name.endsWith('.exe') ? { 'Content-Disposition': 'attachment; filename="macans.exe"' } : {}),
+      ...(name.endsWith('.exe') || name.endsWith('.apk') ? { 'Content-Disposition': `attachment; filename="macans${path.extname(name)}"` } : {}),
       'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });
